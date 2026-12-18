@@ -1,0 +1,1933 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Meniscus · Математика воды</title>
+<meta name="description" content="Капли на динамике в ритме баса. WebGL 2, музыка на Python и семь стоп-кадров с формулами.">
+<meta property="og:title" content="Meniscus · Математика воды">
+<meta property="og:description" content="Запустите анимацию со звуком и посмотрите, как устроено движение капель.">
+<meta property="og:image" content="https://siliconbag.github.io/meniscus/cover.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:,">
+<style>
+:root{color-scheme:dark;--ink:#f3f6f6;--accent:#e4ba83}
+*{box-sizing:border-box}body{margin:0;background:#05080c;color:var(--ink);font:14px system-ui,-apple-system,sans-serif}
+main{position:relative;width:100vw;height:100dvh;overflow:hidden;display:grid;place-items:center;isolation:isolate;background:#05080c}
+canvas{display:block;width:min(100vw,177.7778dvh);height:auto;cursor:pointer;touch-action:manipulation}
+header,footer{position:absolute;inset-inline:0;display:flex;align-items:center;gap:clamp(12px,2vw,34px);padding:clamp(16px,3.3vw,54px) clamp(18px,4vw,80px);transition:opacity .45s;z-index:1;pointer-events:none}
+header{top:0;background:linear-gradient(#020509a6,transparent);align-items:center}
+footer{bottom:0;background:linear-gradient(transparent,#020509b3)}
+h1{font:italic 400 clamp(30px,3.8vw,72px)/1 Georgia,serif;letter-spacing:-.06em;margin:0 auto 0 0}
+small{font:500 10px/1.25 ui-monospace,monospace;letter-spacing:.19em;color:#bbcbcf}
+button{display:grid;place-items:center;color:inherit;border:0;background:transparent;padding:0;cursor:pointer;min-height:40px;min-width:36px;pointer-events:auto}
+button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:4px}
+button:hover{color:var(--accent)}svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.55;stroke-linecap:round;stroke-linejoin:round}
+#toggle{border:1px solid #f6f9f973;border-radius:50%;width:clamp(48px,5vw,72px);aspect-ratio:1;transition:background .25s}
+#toggle:hover{background:#ffffff1a}
+#toggle svg{stroke:none;fill:currentColor;width:40%;height:40%}
+#speed{font:500 13px/1 ui-monospace,monospace;min-width:48px;letter-spacing:.04em}
+#speed[data-slow]{color:var(--accent)}
+#time{font:500 12px/1.3 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:nowrap;letter-spacing:.045em}
+#time span{color:#9aabb1}
+.seek{flex:1;height:42px;position:relative;pointer-events:auto;display:grid;align-items:center;}
+.seek svg{width:100%;height:32px;opacity:.91;stroke-width:0;fill:#e1ebef77}
+#fill{fill:var(--accent)}
+input{cursor:pointer;position:absolute;inset:0;opacity:0;margin:0;width:100%;height:100%}
+.seek:focus-within{outline:1px solid var(--accent)}
+#cursor{width:2px;height:34px;position:absolute;background:var(--ink);left:0;pointer-events:none}
+.idle header,.idle footer{opacity:0}
+.idle,.idle canvas{cursor:none}.idle button,.idle .seek{pointer-events:none}
+#status{position:absolute;max-width:80vw;text-align:center;font-size:14px;letter-spacing:.06em;color:#cadbe1}
+@media(max-width:610px){small{display:none}#time{font-size:11px}#time span{display:none}footer{padding-bottom:max(20px,env(safe-area-inset-bottom))}}
+@media(min-width:680px){footer{padding-block:clamp(9px,1.27vw,25px)}}
+[hidden]{display:none!important}
+#stage{position:relative;width:min(100vw,177.7778dvh);aspect-ratio:16/9}
+#scan,#diagram,#diagram img{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#diagram img{display:block}
+header a,#math{pointer-events:auto;color:var(--ink);font:500 13px system-ui;text-decoration:none}
+header a:hover,#math:hover{color:var(--accent)}
+.idle header a{pointer-events:none}
+#math{white-space:nowrap}
+.seek:after{content:"";position:absolute;left:50%;height:32px;width:1px;background:#80f2b5;pointer-events:none}
+#status{pointer-events:none;background:#03080bca;border-radius:8px;padding:16px}
+@media(max-width:610px){header{gap:8px}header a,#math{font-size:12px}#speed{min-width:33px}h1{font-size:26px}header{padding-inline:12px}}
+@media(max-width:360px){header a{display:none}}
+@media(min-aspect-ratio:3/2){.reading header,.reading footer{background:#03070bbd;padding-block:3px}.reading h1{font-size:25px}.reading #toggle{width:40px}}
+@media(max-height:620px) and (min-aspect-ratio:3/2){
+  .reading:not(.idle) #stage{transform:scale(.76)}
+  .reading header,.reading footer{background:none}
+}
+#start{display:none}
+@media(max-aspect-ratio:4/5) and (min-height:535px){
+  #start{display:flex;position:absolute;top:calc(50% + 28.125vw + 32px);gap:12px;border:1px solid #e4ba8377;border-radius:24px;padding:0 19px;color:#efcfaa;font:500 14px system-ui;height:46px}
+  #start svg{width:15px;fill:currentColor;stroke:none}
+}
+</style>
+</head>
+<body>
+<main>
+<div id="stage"><canvas width="1280" height="720" aria-label="Капли воды на вибрирующем динамике"></canvas>
+<div id="diagram" aria-hidden="true"></div>
+<canvas id="scan" width="1920" height="1080" hidden aria-hidden="true"></canvas></div>
+<header><h1>Meniscus</h1><small>100 BPM &nbsp; / &nbsp; STEREO</small>
+<a href="https://github.com/siliconbag/meniscus" target="_blank" rel="noopener">GitHub</a>
+<button id="math" title="Перейти к разбору с формулами">Формулы</button>
+<button id="speed" type="button" title="Скорость воспроизведения (S)" aria-label="Скорость воспроизведения, 1×">1×</button>
+<button id="sound" aria-label="Выключить звук" title="Звук (M)"><svg viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3Z"/><path id="wave" d="M16 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/></svg></button>
+<button id="full" aria-label="Во весь экран" title="Во весь экран (F)"><svg viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/></svg></button>
+</header>
+<div id="status" role="status">Подготовка сцены…</div>
+<button id="start" hidden><svg viewBox="0 0 24 24"><path d="M6 3.5 21 12 6 20.5Z"/></svg>Запустить со звуком</button>
+<footer>
+<button id="toggle" aria-label="Воспроизвести" title="Пуск / пауза (пробел)"><svg viewBox="0 0 24 24"><path id="icon" d="M6 3.5 21 12 6 20.5Z"/></svg></button>
+<div class="seek">
+<svg viewBox="0 0 960 36" preserveAspectRatio="none"><defs><clipPath id="active"><rect id="clip" x="0" y="0" width="0" height="36"/></clipPath></defs><g id="amplitude" transform="scale(.5 1)"><path id="part" d="M0 16h2v4h-2ZM4 15h2v6h-2ZM8 14h2v8h-2ZM12 14h2v8h-2ZM16 14h2v8h-2ZM20 14h2v8h-2ZM24 14h2v8h-2ZM28 14h2v8h-2ZM32 14h2v8h-2ZM36 14h2v8h-2ZM40 14h2v8h-2ZM44 14h2v8h-2ZM48 13h2v10h-2ZM52 13h2v10h-2ZM56 13h2v10h-2ZM60 10h2v16h-2ZM64 12h2v12h-2ZM68 13h2v10h-2ZM72 14h2v8h-2ZM76 13h2v10h-2ZM80 13h2v10h-2ZM84 13h2v10h-2ZM88 13h2v10h-2ZM92 13h2v10h-2ZM96 13h2v10h-2ZM100 13h2v10h-2ZM104 13h2v10h-2ZM108 14h2v8h-2ZM112 14h2v8h-2ZM116 14h2v8h-2ZM120 4h2v28h-2ZM124 7h2v22h-2ZM128 5h2v26h-2ZM132 9h2v18h-2ZM136 7h2v22h-2ZM140 8h2v20h-2ZM144 8h2v20h-2ZM148 8h2v20h-2ZM152 8h2v20h-2ZM156 8h2v20h-2ZM160 9h2v18h-2ZM164 13h2v10h-2ZM168 13h2v10h-2ZM172 13h2v10h-2ZM176 13h2v10h-2ZM180 12h2v12h-2ZM184 13h2v10h-2ZM188 13h2v10h-2ZM192 13h2v10h-2ZM196 12h2v12h-2ZM200 9h2v18h-2ZM204 7h2v22h-2ZM208 7h2v22h-2ZM212 10h2v16h-2ZM216 9h2v18h-2ZM220 10h2v16h-2ZM224 10h2v16h-2ZM228 13h2v10h-2ZM232 13h2v10h-2ZM236 14h2v8h-2ZM240 1h2v34h-2ZM244 5h2v26h-2ZM248 3h2v30h-2ZM252 8h2v20h-2ZM256 5h2v26h-2ZM260 6h2v24h-2ZM264 6h2v24h-2ZM268 6h2v24h-2ZM272 6h2v24h-2ZM276 6h2v24h-2ZM280 10h2v16h-2ZM284 5h2v26h-2ZM288 3h2v30h-2ZM292 8h2v20h-2ZM296 7h2v22h-2ZM300 7h2v22h-2ZM304 8h2v20h-2ZM308 11h2v14h-2ZM312 13h2v10h-2ZM316 11h2v14h-2ZM320 12h2v12h-2ZM324 12h2v12h-2ZM328 13h2v10h-2ZM332 13h2v10h-2ZM336 6h2v24h-2ZM340 6h2v24h-2ZM344 6h2v24h-2ZM348 8h2v20h-2ZM352 8h2v20h-2ZM356 12h2v12h-2ZM360 2h2v32h-2ZM364 5h2v26h-2ZM368 5h2v26h-2ZM372 6h2v24h-2ZM376 7h2v22h-2ZM380 7h2v22h-2ZM384 7h2v22h-2ZM388 7h2v22h-2ZM392 7h2v22h-2ZM396 7h2v22h-2ZM400 9h2v18h-2ZM404 13h2v10h-2ZM408 13h2v10h-2ZM412 5h2v26h-2ZM416 5h2v26h-2ZM420 7h2v22h-2ZM424 8h2v20h-2ZM428 9h2v18h-2ZM432 8h2v20h-2ZM436 3h2v30h-2ZM440 2h2v32h-2ZM444 5h2v26h-2ZM448 8h2v20h-2ZM452 7h2v22h-2ZM456 8h2v20h-2ZM460 13h2v10h-2ZM464 14h2v8h-2ZM468 14h2v8h-2ZM472 14h2v8h-2ZM476 14h2v8h-2ZM480 1h2v34h-2ZM484 1h2v34h-2ZM488 3h2v30h-2ZM492 6h2v24h-2ZM496 6h2v24h-2ZM500 5h2v26h-2ZM504 5h2v26h-2ZM508 6h2v24h-2ZM512 6h2v24h-2ZM516 6h2v24h-2ZM520 10h2v16h-2ZM524 5h2v26h-2ZM528 8h2v20h-2ZM532 6h2v24h-2ZM536 6h2v24h-2ZM540 7h2v22h-2ZM544 8h2v20h-2ZM548 12h2v12h-2ZM552 13h2v10h-2ZM556 12h2v12h-2ZM560 13h2v10h-2ZM564 13h2v10h-2ZM568 6h2v24h-2ZM572 3h2v30h-2ZM576 3h2v30h-2ZM580 9h2v18h-2ZM584 7h2v22h-2ZM588 10h2v16h-2ZM592 8h2v20h-2ZM596 11h2v14h-2ZM600 1h2v34h-2ZM604 4h2v28h-2ZM608 6h2v24h-2ZM612 7h2v22h-2ZM616 6h2v24h-2ZM620 6h2v24h-2ZM624 6h2v24h-2ZM628 6h2v24h-2ZM632 7h2v22h-2ZM636 6h2v24h-2ZM640 8h2v20h-2ZM644 12h2v12h-2ZM648 13h2v10h-2ZM652 13h2v10h-2ZM656 14h2v8h-2ZM660 11h2v14h-2ZM664 13h2v10h-2ZM668 13h2v10h-2ZM672 13h2v10h-2ZM676 14h2v8h-2ZM680 7h2v22h-2ZM684 3h2v30h-2ZM688 6h2v24h-2ZM692 9h2v18h-2ZM696 6h2v24h-2ZM700 6h2v24h-2ZM704 7h2v22h-2ZM708 8h2v20h-2ZM712 8h2v20h-2ZM716 13h2v10h-2ZM720 1h2v34h-2ZM724 5h2v26h-2ZM728 3h2v30h-2ZM732 8h2v20h-2ZM736 5h2v26h-2ZM740 6h2v24h-2ZM744 6h2v24h-2ZM748 6h2v24h-2ZM752 6h2v24h-2ZM756 6h2v24h-2ZM760 10h2v16h-2ZM764 5h2v26h-2ZM768 4h2v28h-2ZM772 8h2v20h-2ZM776 7h2v22h-2ZM780 7h2v22h-2ZM784 8h2v20h-2ZM788 11h2v14h-2ZM792 8h2v20h-2ZM796 5h2v26h-2ZM800 5h2v26h-2ZM804 6h2v24h-2ZM808 7h2v22h-2ZM812 10h2v16h-2ZM816 6h2v24h-2ZM820 5h2v26h-2ZM824 8h2v20h-2ZM828 8h2v20h-2ZM832 8h2v20h-2ZM836 13h2v10h-2ZM840 1h2v34h-2ZM844 5h2v26h-2ZM848 3h2v30h-2ZM852 8h2v20h-2ZM856 5h2v26h-2ZM860 6h2v24h-2ZM864 6h2v24h-2ZM868 6h2v24h-2ZM872 6h2v24h-2ZM876 6h2v24h-2ZM880 6h2v24h-2ZM884 6h2v24h-2ZM888 6h2v24h-2ZM892 7h2v22h-2ZM896 6h2v24h-2ZM900 7h2v22h-2ZM904 6h2v24h-2ZM908 7h2v22h-2ZM912 6h2v24h-2ZM916 6h2v24h-2ZM920 9h2v18h-2ZM924 14h2v8h-2ZM928 15h2v6h-2ZM932 15h2v6h-2ZM936 15h2v6h-2ZM940 16h2v4h-2ZM944 16h2v4h-2ZM948 17h2v2h-2ZM952 17h2v2h-2ZM956 17h2v2h-2Z"/><use href="#part" x="960"/></g><use href="#amplitude" clip-path="url(#active)" id="fill"/></svg>
+<div id="cursor"></div>
+<input type="range" id="scrub" min="0" max="38.4" step=".001" value="0" aria-label="Время воспроизведения">
+</div>
+<div id="time"><b id="now">00:00</b><span> / 00:38</span></div>
+</footer>
+</main>
+<audio preload="auto" src="assets/meniscus.mp3"></audio>
+<script>
+'use strict';
+try{
+// MENISCUS · All dimensions in cone radii. The optical axis uses -Z in camera space.
+const D=19.2, beats=[[2.4, 0.72], [4.05, 0.5], [4.8, 1], [5.7, 0.76], [6.75, 0.69], [7.2, 0.95], [8.25, 0.69], [8.7, 0.83], [9.6, 1], [10.5, 0.73], [11.4, 0.78], [11.7, 0.53], [12.0, 0.97], [13.65, 0.75], [13.95, 0.67], [14.4, 1], [15.3, 0.74], [15.9, 0.8], [16.35, 0.62], [16.8, 1]], PI=Math.PI,TAU=PI*2,{cos,sin,sqrt,exp,abs,pow,max,min,hypot}=Math;
+const clamp=x=>min(1,max(0,x)),smooth=x=>(x=clamp(x),x*x*(3-2*x)),mix=(a,b,x)=>a+(b-a)*x;
+function shot(t) {
+  // start, end, azimuth, elevation, target, half frame, dolly distance, focus pull, aperture
+  let a=t<2.4?[0,2.4,-.26,.07,.27,.20,0,.07,0,.026,.32,.375,1.94,-.04,0,24]:
+    t<4.67?[2.4,4.67,.12,.55,.32,.47,0,.056,.11,.015,1.15,1.48,3.8,-.13,-.24,6]:
+    t<7.08?[4.67,7.08,.7,1.07,.25,.155,.028,.18,.12,.116,.72,.57,2.55,-.116,-.19,12]:
+    t<9.6?[7.08,9.6,1.02,1.54,.475,.81,.381,.023,.102,-.020,.346,.287,1.77,-.034,.002,7]:
+    t<11.875?[9.6,11.875,1.53,2.23,1.315,1.536,0,.0,0,0,.76,1.24,3.95,.0,.0,4]:
+    t<14.28?[11.875,14.28,2.13,2.72,.178,.243,0,.235,0,.147,.91,.77,2.79,-.03,-.12,13]:
+    [14.28,19.2,2.85,3.49,.28,.65,0,.152,0,.055,.86,1.765,3.82,-.095,-.36,6];
+  const u=(t-a[0])/(a[1]-a[0]),k=mix(u,smooth(u),.42),lerp=i=>mix(a[i],a[i+1],k);
+  let az=lerp(2),el=lerp(4),target=[a[6],mix(a[7],a[9],k),a[8]],d=a[12];
+  if(t>=3.45&&t<4.67){
+    // Look across the embossed ring from the face of the driver.
+    const f=(t-3.45)/1.22;
+    const theta=.28;
+    az=theta-.10+.18*f;el=.82+.22*f;
+    const shift=mix(-.074,.056,smooth(f));
+    target=[sin(theta)*1.006+cos(theta)*shift,.057,cos(theta)*1.006-sin(theta)*shift];
+    d=1.95;
+    a[10]=a[11]=.875-.137*f;a[13]=a[14]=-.091;a[15]=4.5;
+  }
+  if(t<2.4) target[1]+=.103*(1-smooth((t-.70)/.97));
+  const fw=[-sin(az)*cos(el),-sin(el),-cos(az)*cos(el)],right=[cos(az),0,-sin(az)],up=[-sin(az)*sin(el),cos(el),-cos(az)*sin(el)];
+  if(t>=7.08&&t<9.6){
+    for(let [start,strength] of beats){
+      if(start<7.1||start>9.5)continue;
+      const u=t-start;
+      target[1]+=strength*.156*smooth((u-.034)/.285)*(1-smooth((u-.36)/.33));
+    }
+  }
+  if(t>=14.28){
+    const finish=smooth((t-16.1)/2.05);
+    target[1]-=.131*finish;
+    target[2]-=.034*finish;
+  }
+  return {eye:target.map((x,i)=>x-fw[i]*d),fw,right,up,lens:[d/lerp(10),d+lerp(13),a[15],t]};
+}
+// The simulated clock is slow motion. Length is measured in diaphragm radii.
+// A smooth compression, a fast positive stroke and an underdamped return.
+function excursion(t){
+ let m=0,l=0;
+ for(let i=0;i<beats.length;i++){
+   const u=t-beats[i][0],v=beats[i][1];
+   if(u<-.092||u>1.55)continue;
+   if(u<0)m-=.087*v*smooth(1+u/.092);
+   else {
+     l+=v*exp(-6.3*u);
+     if(u<.094)m+=v*(.0165-.1035*cos(PI*u/.094));
+     else{
+       const a=u-.094;
+       m+=v*.120*exp(-5.85*a)*(cos(27.2*a)+.21507*sin(27.2*a));
+     }
+   }
+ }
+ return [m,l];
+}
+function surface(x,z,m){
+ let r=sqrt(x*x+z*z);
+ if(r<.324)return m+.011-.166*pow(r/.324,2.15);
+ if(r<.875)return m-.155+.335*(r-.324);
+ if(r<1.061){let f=(r-.875)/.186;return .029585+.085*sin(PI*f)**.74+.016*f+m*(1-smooth(f))}
+ return .057;
+}
+function slope(r){
+ if(r<.324)return -1.10154*pow(r/.324,1.15);
+ if(r<.875)return .335;
+ if(r<1.061)return 1.15*cos(PI*(r-.875)/.186);
+ return 0;
+}
+function flex(r){return 1-smooth((r-.875)/.186)}
+
+// Same residual free surface as channel() in the optical shader.
+// Small ripples are below the resolution of the parcel contact model.
+function freeSurface(x,z,m){
+ const r=hypot(x,z),ground=surface(x,z,m);
+ if(r<.24||r>.52)return ground;
+ const a=Math.atan2(z,x);
+ const level=.048+.0075*sin(5*a)+.0043*cos(9*a+.19)+.0016*sin(22*a);
+ return max(ground,m-.155+level);
+}
+
+const canvas=document.querySelector('canvas'),gl=canvas.getContext('webgl2',{alpha:false,antialias:false,preserveDrawingBuffer:true,powerPreference:'high-performance'});
+if(!gl)throw Error('WebGL 2 required');
+const hdr=gl.getExtension('EXT_color_buffer_float')||gl.getExtension('EXT_color_buffer_half_float');
+const head=`#version 300 es
+precision highp float;
+precision highp int;
+uniform vec3 eye,fw,right,up;
+uniform vec4 lens;
+uniform vec2 hit,sz;
+uniform sampler2D scene;
+#define T lens.w
+#define PI 3.14159265
+#define TAU 6.28318531
+float sat(float x){return clamp(x,0.,1.);}
+float sq(float x){return x*x;}
+float hash(vec2 p) {
+ vec3 p3=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973));
+ p3+=dot(p3,p3.yzx+33.33);return fract((p3.x+p3.y)*p3.z);
+}
+vec4 project(vec3 q){
+ vec3 d=q-eye;float z=dot(d,fw);
+ return vec4(dot(d,right)*lens.x,dot(d,up)*lens.x*sz.x/sz.y,1.002*z-.06006,z);
+}
+float coc(vec3 p) {
+ float z=dot(fw,p-eye);return min(.98,abs(z-lens.y)*lens.z/max(z,.08)*lens.x*.016);
+}
+float hgt(float r){
+ return hit.x+(r<.324?.011-.166*pow(r/.324,2.15):-.155+.335*(r-.324));
+}
+// Residual water held in the low channel. Gravity levels its free surface.
+float channel(vec2 p){
+ float a=atan(p.y,p.x);
+ float edge=.048+.0075*sin(5.*a)+.0043*cos(9.*a+.19)+.0016*sin(22.*a);
+ return max(.0,edge-(hgt(length(p))-hit.x+.155));
+}
+vec3 ice=vec3(.52,.835,1.);
+vec3 sky=vec3(.172,.49,.74);
+vec3 warm=vec3(1.,.53,.202);
+vec3 D1=normalize(vec3(-.58,.61,-.81)),D2=normalize(vec3(.93,.39,.23));
+float panel(vec3 r,vec3 axis,float w,float h,float soft){
+ vec3 v=normalize(cross(axis,vec3(0,1,0)));
+ vec2 q=abs(vec2(dot(r,v),dot(r,cross(v,axis))))-vec2(w,h);
+ return smoothstep(0.,.2,dot(axis,r))*(1.-smoothstep(-soft,soft,max(q.x,q.y)));
+}
+vec3 studio(vec3 r,float a){
+ float b=a*.48+.006;
+ vec3 c=vec3(.006,.010,.016)+vec3(.028,.043,.061)*sat(r.y+.18);
+ c+=ice*(6.4*panel(r,D1,.59,.079,b)+1.2*panel(r,D1,.67,.31,b+.23));
+ c+=vec3(.95,.965,1.)*panel(r,normalize(vec3(.48,.87,-.31)),.14,.43,b)*3.;
+ c+=warm*(4.*panel(r,D2,.079,.5,b)+.56*panel(r,D2,.28,.62,b+.14));
+ c+=sky*panel(r,normalize(vec3(-1.,.18,.39)),.092,.42,b)*3.4;
+ c+=vec3(.6,.84,1.)*panel(r,normalize(vec3(.1,.13,.96)),.57,.025,b)*2.2;
+ return c;
+}
+vec3 mist(vec3 r){
+ float h=r.y+.06;
+ vec3 col=vec3(.0015,.003,.0066);
+ col+=vec3(.006,.021,.041)*exp(-sq((h-.05)*3.4))*(.21+1.3*pow(sat(dot(r,normalize(vec3(-.63,.04,-.85)))),3.));
+ col+=vec3(.075,.031,.011)*exp(-sq((h-.11)*4.))*pow(sat(dot(r,normalize(vec3(.88,.04,.34)))),6.);
+ return col*(1.+.32*hit.y);
+}
+`;
+function program(v,f){
+  let p=gl.createProgram();
+  for(let [type,s] of [[gl.VERTEX_SHADER,v],[gl.FRAGMENT_SHADER,f]]){
+    const sh=gl.createShader(type);gl.shaderSource(sh,head+s);gl.compileShader(sh);
+    if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(sh));
+    gl.attachShader(p,sh);
+  }
+  gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p));
+  const un={};for(const n of ['eye','fw','right','up','hit','lens','sz','scene','glow','radius','filmMap','ink','wk','pulse','amp','quad','displacement','impulse'])un[n]=gl.getUniformLocation(p,n);
+  return [p,un];
+}
+const tri=`out vec2 uv;
+void main(){uv=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(uv*2.-1.,1.,1.);}`;
+const bg=program(tri,`in vec2 uv;out vec4 color;
+void main(){
+ vec2 p=uv*2.-1.;vec3 dir=normalize(fw*lens.x+right*p.x+up*p.y*sz.y/sz.x);
+ color=vec4(mist(dir),.9);
+}`);
+// Lathed chassis and diaphragm. Profile has independent flex weights along the surround.
+// Hand-drawn Cyrillic lettering for the mounting ring. Paths are in a
+// 100-unit x-height. No OS font, SVG asset or network request is needed.
+function makeStamp(){
+ const C=document.createElement('canvas');C.width=3072;C.height=384;
+ const c=C.getContext('2d',{willReadFrequently:true});
+ const glyphs={
+ 'с':[91,'M80 31Q77 10 48 10H40Q11 10 11 42V58Q11 90 40 90H48Q76 90 80 68'],
+ 'и':[97,'M11 0V86Q11 90 15 90H20L79 11Q86 6 86 14V100'],
+ 'л':[99,'M0 90H6Q20 90 23 71L34 10H87V100'],
+ 'к':[96,'M11 0V100M12 51H42Q53 51 61 39L84 5M43 51Q56 51 64 65L85 96'],
+ 'о':[96,'M42 10H54Q85 10 85 42V58Q85 90 54 90H42Q11 90 11 58V42Q11 10 42 10Z'],
+ 'н':[96,'M11 0V100M85 0V100M12 50H85'],
+ 'в':[94,'M11 10H58Q80 10 80 29Q80 49 59 49H11H60Q83 49 83 69Q83 90 60 90H11Z'],
+ 'ы':[125,'M11 0V90H50Q75 90 75 65Q75 42 50 42H11M114 0V100'],
+ 'й':[97,'M11 0V86Q11 90 15 90H20L79 11Q86 6 86 14V100M30 -35Q30 -20 48 -20Q66 -20 66 -35'],
+ 'м':[118,'M11 100V11H17L58 72H60L101 11H107V100'],
+ 'е':[92,'M11 50H81V42Q81 10 51 10H41Q11 10 11 42V58Q11 90 41 90H52Q76 90 81 73'],
+ 'ш':[129,'M11 0V90H118V0M64.5 0V90'],
+ ' ':[43,'']};
+ const text='силиконовый мешок';
+ let width=0;
+ for(let ch of text)width+=glyphs[ch][0]+19;
+ c.fillStyle='#000';c.fillRect(0,0,C.width,C.height);
+ c.save();c.translate(61,109);c.scale(2950/width,1.89);c.transform(1,0,-.165,1,17,0);
+ c.strokeStyle='#fff';c.lineWidth=21.8;c.lineJoin='round';c.lineCap='butt';
+ for(let ch of text){const [w,d]=glyphs[ch];if(d)c.stroke(new Path2D(d));c.translate(w+19,0)}
+ c.restore();
+ const pixels=c.getImageData(0,0,C.width,C.height),buf=pixels.data;
+ // A softened signed rim, a separate pigment pass, and random pinholes.
+ const W=C.width,H=C.height,alpha=new Float32Array(W*H),value=new Float32Array(W*H);
+ for(let i=0;i<alpha.length;i++)alpha[i]=value[i]=buf[4*i]/255;
+ const tmp=new Float32Array(W*H);
+ for(let pass=0;pass<3;pass++){
+  for(let y=0;y<H;y++){
+   let sum=0;
+   for(let x=0;x<W;x++){if(x+3<W)sum+=value[x+3+y*W];if(x>=4)sum-=value[x-4+y*W];tmp[x+y*W]=sum/7}
+  }
+  for(let x=0;x<W;x++){
+   let sum=0;
+   for(let y=0;y<H;y++){if(y+3<H)sum+=tmp[x+(y+3)*W];if(y>=4)sum-=tmp[x+(y-4)*W];value[x+y*W]=sum/7}
+  }
+ }
+ let state=741;
+ function random(){state=(state*16807)%2147483647;return state/2147483647}
+ const paint=new Float32Array(W*H).fill(1);
+ for(let i=0;i<5200;i++){
+   let x=8+Math.floor(random()*(W-16)),y=40+Math.floor(random()*(H-80));
+   let radius=.57+4.79*pow(random(),6),depth=.38+.62*random();
+   for(let j=-6;j<=6;j++)for(let k=-6;k<=6;k++){
+     const d=hypot(j*(.74+.61*random()),k*(.85+.44*random()));
+     if(d<radius)paint[x+j+(y+k)*W]*=1-depth;
+   }
+ }
+ for(let i=0;i<alpha.length;i++){
+   const coat=smooth((value[i]-.51)/.36);
+   buf[4*i]=255*value[i];buf[4*i+1]=255*alpha[i]*coat*paint[i];buf[4*i+2]=255*random();buf[4*i+3]=255;
+ }
+ for(let y=0;y<H;y++)for(let x=W-20;x<W;x++){buf[(y*W+x)*4]=0;buf[(y*W+x)*4+1]=0}
+ const tex=gl.createTexture();gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,tex);
+ gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,W,H,0,gl.RGBA,gl.UNSIGNED_BYTE,buf);
+ gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+ gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+ for(let k of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,k,gl.CLAMP_TO_EDGE);
+ gl.generateMipmap(gl.TEXTURE_2D);
+ const ext=gl.getExtension('EXT_texture_filter_anisotropic');
+ if(ext)gl.texParameterf(gl.TEXTURE_2D,ext.TEXTURE_MAX_ANISOTROPY_EXT,Math.min(8,gl.getParameter(ext.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
+ gl.activeTexture(gl.TEXTURE0);return tex;
+}
+const stampTexture=makeStamp();
+
+const driver=program(`layout(location=0) in vec4 shape;
+layout(location=1) in vec4 part;
+out vec3 P,N;flat out float id;
+void main(){
+ float m=hit.x;vec2 radial=vec2(cos(shape.z),sin(shape.z));
+ float h=shape.y+m*shape.w;
+ float slope=part.x+m*part.y;
+ P=vec3(shape.x*radial.x,h,shape.x*radial.y);
+ N=normalize(vec3(-slope*radial.x,part.w,-slope*radial.y));
+ id=part.z;gl_Position=project(P);
+}`,`in vec3 P,N;flat in float id;out vec4 color;
+uniform sampler2D ink;
+float band(float x,float a,float b,float s){return smoothstep(a-s,a+s,x)*(1.-smoothstep(b-s,b+s,x));}
+void main(){
+ vec3 n=normalize(N),v=normalize(eye-P);
+ float r=length(P.xz),a=atan(P.z,P.x);
+ vec3 t=vec3(-sin(a),0.,cos(a)),b=cross(n,t);
+ float px=max(.00003,fwidth(r));
+ vec3 refl=reflect(-v,n);
+ float grain=hash(floor(P.xz*1450.));
+ float metal=.04,rough=.32,albedo=.029,ao=1.;
+ vec3 tint=vec3(.85,.916,1.);
+ float glint=0.,printMask=0.,letter=0.,pigment=0.,rim=0.;
+ if(id<.5){ // spun titanium centre
+   float freq=r*1050.;
+   float rings=sin(freq*3.14)*.5+.5;
+   float lathe=hash(vec2(floor(freq),1.));
+   float micro=1.-smoothstep(.00035,.0018,px);
+   float cut=band(r,.297,.301,px)+band(r,.308,.312,px);
+   albedo=.033+.008*rings*micro;rough=.32+.072*lathe*micro;metal=.070;
+   n=normalize(n+b*((rings-.5)*.057*micro+.102*cut)+t*(grain-.5)*.014);
+   ao=(1.-.43*cut)*(.42+.58*(1.-smoothstep(.185,.331,r)));
+   glint=pow(abs(dot(t,normalize(v+D1))),22.)*.09*(.7+.3*rings*micro);
+ }else if(id<1.5){ // twill, warp above two wefts
+   vec2 q=mat2(.781,.625,-.625,.781)*P.xz*137.;
+   vec2 dq=fwidth(q);
+   float res=1.-smoothstep(.38,1.45,max(dq.x,dq.y));
+   float odd=step(2.,mod(floor(q.x)+floor(q.y),4.));
+   float u=mix(q.x,q.y,odd),w=mix(q.y,q.x,odd);
+   float ripple=sin(TAU*u),fiber=sin(5.*TAU*u)*.5+.5;
+   vec3 dir=mix(vec3(.781,0.,-.625),vec3(.625,0.,.781),odd);
+   float weave=.28+.72*sin(PI*fract(u));
+   float anis=.3+.7*pow(1.-abs(dot(dir,normalize(D1+v))),2.);
+   n=normalize(n+dir*(ripple*.125+.021*sin(5.*TAU*u))*res);
+   rough=.53;metal=.023;albedo=.042*mix(.72,weave*(.60+.66*anis)*(.96+.08*fiber),res);
+   ao=(.49+.51*band(r,.357,.825,.060))*(.83+.17*grain);
+   glint=(.008+.05*anis)*pow(sat(dot(n,normalize(D1+v))),12.)*mix(.7,weave,res);
+ }else if(id<2.5){ // elastomer
+   rough=.54;albedo=.018+.005*grain;metal=.041;
+   ao=.45+.55*band(r,.89,1.04,.035);
+   n=normalize(n+b*(grain-.5)*.04);
+ }else if(id<3.5){ // flange, recessed bolts
+   metal=.119;rough=.34;albedo=.022;
+   float phi=atan(P.x,P.z)-.28;
+   float sector=mod(phi+PI*.5,PI)-PI*.5;
+   float q=mod(phi+PI/10.,TAU/10.)-PI/10.;
+   vec2 st=vec2(.5+sector*1.163/1.302,.5+(r-1.163)/.141);
+   if(abs(sector)<.56){
+     vec2 d0=vec2(.00164,0.),d1=vec2(.0,.0128);
+     vec3 pixel=texture(ink,st).rgb;
+     float tx=texture(ink,st+d0).r-texture(ink,st-d0).r;
+     float ty=texture(ink,st+d1).r-texture(ink,st-d1).r;
+     float relief=.86;
+     n=normalize(n+relief*(b*ty-t*tx));
+     letter=pixel.r;
+     printMask=pixel.g*smoothstep(.0,.022,min(st.x,1.-st.x));
+     rim=clamp(.54*tx-.76*ty,-1.,1.);
+     pigment=pixel.b;
+   }
+   vec2 g=vec2(r*cos(q)-1.163,r*sin(q));
+   float d=length(g),ang=atan(g.y,g.x);
+   float hex=d*cos(mod(ang+.523599,1.047198)-.523599);
+   float e=max(.00033,fwidth(d));
+   float hole=(1.-smoothstep(.046-e,.046+e,d))*step(.33,abs(sector));
+   float cut=band(r,1.09,1.096,px)+band(r,1.23,1.234,px);
+   float scrape=sin(r*3519.)*(1.-smoothstep(.0003,.002,px));
+   n=normalize(n+b*.025*scrape);
+   if(hole>.0){
+     float screw=1.-smoothstep(.038-e,.038+e,d);
+     float socket=1.-smoothstep(.015-e,.015+e,hex);
+     vec3 tangent=b*cos(ang)-t*sin(ang);
+     vec3 flatN=b*cos(ang-mod(ang+.523599,1.047198)+.523599)-t*sin(ang-mod(ang+.523599,1.047198)+.523599);
+     n=normalize(n+tangent*(.44*band(d,.031,.038,.002)-.61*band(d,.042,.046,.002))-flatN*.63*band(hex,.013,.018,.002));
+     ao=1.-.94*hole*(1.-screw*(1.-socket));metal+=.24*screw;albedo+=.038*screw;
+   }
+   ao*=1.-.81*cut;
+ }else if(id<4.5){
+   metal=.57;albedo=.17;rough=.19;tint=vec3(1.,.76,.505);
+ }else if(id<5.5){
+   metal=.10;albedo=.012;rough=.34;ao=.26;
+ }else{
+   metal=.16;albedo=.026;rough=.36;
+   ao=.65+.35*step(.5,fract((P.y+.3)*53.));
+ }
+ float nv=sat(dot(n,v));
+ float key=sat(dot(n,D1)),fill=sat(dot(n,D2));
+ vec3 base=albedo*tint*(vec3(.081,.109,.16)+ice*key*.82+warm*fill*.45);
+ vec3 s=reflect(-v,n);
+ float spec=metal+(1.-metal)*pow(1.-nv,5.)*.58;
+ vec3 env=studio(s,rough*1.55);
+ if(id<1.5)env=env/(1.+.27*env);
+ if(id<.5){
+   float lathe=.5+.5*sin(1150.*r);
+   env*=.86+.14*lathe*(1.-smoothstep(.001,.004,px));
+ }
+ if(id>1.5&&id<2.5){
+   float ridge=sin(455.*r)*.5+.5;
+   env*=.9+.1*ridge;
+ }
+ float e1=pow(sat(dot(s,D1)),mix(45.,5.,rough));
+ float e2=pow(sat(dot(s,D2)),mix(65.,8.,rough));
+ vec3 col=base+spec*(env*(1.-rough)*.61+ice*e1*.72+warm*e2*.47)*mix(vec3(1),tint,metal)+ice*glint;
+ col*=ao*(.985+grain*.03);
+ if(id<1.5)col*=.52+.48*smoothstep(.025,.42,nv);
+ if(id>2.5&&id<3.5){
+     col*=.29;
+     col*=1.-.92*letter;
+     col+=vec3(.29,.334,.37)*max(0.,rim)*.36;
+     col*=1.-.84*max(0.,-rim);
+     float fleck=hash(floor(P.xz*2130.));
+     vec3 inkColour=vec3(.82,.461,.158)*(.57+.47*pigment+.21*fleck);
+     vec3 coat=inkColour*(.33+.19*key+.11*fill+.024*hit.y)+.009*env;
+     coat*=clamp(1.-.54*abs(rim)+.40*rim,.21,1.25);
+     col=mix(col,coat,printMask);
+   }
+ col+=.006*sky*sat(1.-nv);
+ color=vec4(col*(1.+.17*hit.y),coc(P));
+}`);
+function vao(data,dim){
+ const a=gl.createVertexArray();gl.bindVertexArray(a);
+ const buffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(data),gl.STATIC_DRAW);
+ let off=0,stride=dim.reduce((a,b)=>a+b)*4;dim.forEach((s,j)=>{gl.enableVertexAttribArray(j);gl.vertexAttribPointer(j,s,gl.FLOAT,false,stride,off);off+=s*4});
+ return a;
+}
+function lathe(){
+ let data=[],index=[],steps=512;
+ function strip(type,n,fn){
+   const base=data.length/8;
+   for(let j=0;j<=n;j++){
+     let f=j/n,[r,h,w=0]=fn(f),[r1,h1,w1=0]=fn(clamp(f-.0001)),[r2,h2,w2=0]=fn(clamp(f+.0001));
+     let dr=r2-r1,dh=h2-h1,dw=w2-w1,k=hypot(dr,dh);
+     for(let i=0;i<=steps;i++){
+       data.push(r,h,i*TAU/steps,w,dh/k,dw/k,type,dr/k);
+       if(j&&i){let o=base+j*(steps+1)+i;index.push(o-steps-2,o-1,o,o-steps-2,o,o-steps-1)}
+     }
+   }
+ }
+ strip(0,90,f=>[.324*f,.011-.166*pow(f,2.15),1]);
+ strip(1,12,f=>[.324+.551*f,-.155+.335*.551*f,1]);
+ strip(2,64,f=>[.875+.186*f,.029585+.085*sin(PI*f)**.74+.016*f,1-smooth(f)]);
+ function line(id,r,h,r1,h1,w=0){strip(id,1,f=>[mix(r,r1,f),mix(h,h1,f),w])}
+ function tube(id,r,h,rr,w=0){strip(id,18,f=>[r-rr*cos(f*PI),h+rr*sin(f*PI),w])}
+ tube(5,.326,-.152,.008,1);tube(4,.338,-.15,.0025,1);
+ tube(5,.865,.027,.008,1);tube(5,1.058,.044,.007);
+ line(3,1.061,.045585,1.078,.057);line(4,1.078,.057,1.085,.057);
+ line(3,1.085,.057,1.247,.057);line(4,1.247,.057,1.255,.052);
+ line(6,1.255,.052,1.255,.014);line(5,1.255,.014,1.251,.009);
+ line(4,1.251,.009,1.251,.002);line(6,1.251,.002,1.252,-.024);
+ line(6,1.252,-.024,1.235,-.036);line(5,1.235,-.036,1.19,-.041);
+ line(6,1.19,-.041,1.19,-.145);line(6,1.19,-.145,1.181,-.151);
+ line(5,1.181,-.151,.98,-.153);line(6,.98,-.153,.75,-.64);
+ line(5,.75,-.64,.75,-.74);line(6,.75,-.74,0,-.74);
+ let a=vao(data,[4,4]);gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint32Array(index),gl.STATIC_DRAW);
+ return ()=>{gl.bindVertexArray(a);gl.drawElements(gl.TRIANGLES,index.length,gl.UNSIGNED_INT,0)};
+}
+const chassis=lathe();
+const wet=`
+in vec3 P,N;
+in float depth,phase;
+out vec4 color;
+void main(){
+ vec3 v=normalize(eye-P);
+ vec3 n=normalize(N);
+ if(dot(n,v)<0.)n=-n;
+ float nv=sat(dot(n,v));
+ vec3 r=reflect(-v,n);
+ vec3 ray=refract(-v,n,.7502);
+ vec3 inside=normalize(n+2.*dot(-n,ray)*ray);
+ vec3 rd=refract(ray,-inside,1.333);
+ vec2 uv=gl_FragCoord.xy/sz;
+ vec2 off=vec2(dot(rd,right),dot(rd,up))*vec2(1.,sz.x/sz.y);
+ float dist=max(.0,P.y-hgt(min(.875,length(P.xz))));
+ vec2 probe=clamp(uv+off*lens.x*(.73*depth+.092*min(.42,dist))/max(.5,length(P-eye)),.001,.999);
+ vec3 back=texture(scene,probe).rgb;
+ vec3 direct=texture(scene,uv).rgb;
+ vec3 refr=mix(back,mist(rd)+.135*studio(rd,.058),.46*smoothstep(-.12,.35,rd.y));
+ refr=mix(refr,direct,.26+.19*smoothstep(.64,1.,nv));
+ refr*=1.11;
+ refr+=vec3(.46,.78,1.)*.074*pow(sat(dot(rd,normalize(vec3(.62,-.64,.33)))),12.);
+ refr+=ice*.032*pow(max(0.,dot(-n,D1)),4.);
+ if(phase< -5.){
+   vec2 bend=vec2(dot(n,right),dot(n,up))*vec2(1.,sz.x/sz.y);
+   vec3 under=texture(scene,clamp(uv+.011*lens.x*bend/length(P-eye),.001,.999)).rgb;
+   refr=mix(refr,under,.58);
+   refr+=.023*ice*pow(sat(dot(n,normalize(v-D1))),5.);
+   refr+=.032*ice*pow(sat(dot(-n,normalize(v+D1))),4.);
+ }
+ vec3 ref=studio(r,.026);
+ if(phase< -5.){
+   ref+=ice*(5.1*panel(r,normalize(vec3(-.95,.25,-.31)),.075,.62,.021)+
+        4.5*panel(r,normalize(vec3(.25,.21,.94)),.056,.69,.018));
+ }
+ ref+=ice*panel(r,normalize(vec3(-.84,.56,-.21)),.81,.034,.022)*4.2;
+ float f=.0204+.9796*pow(1.-nv,5.);
+ vec3 col=mix(refr*vec3(.986,.995,1.),ref/(1.+.30*ref),f);
+ col+=ice*pow(sat(dot(r,D1)),239.)*.79+warm*pow(sat(dot(r,D2)),190.)*.37;
+ col+=vec3(.034,.048,.059)*pow(1.-nv,3.);
+ col+=ice*.065*pow(sat(dot(n,normalize(-D1+v*.65))),29.);
+ color=vec4(col*(1.+.35*hit.y),coc(P));
+}`;
+const dropVertex=`layout(location=0) in vec2 xy;
+layout(location=1) in vec4 cr;
+layout(location=2) in vec4 axes;
+layout(location=3) in vec2 motion;
+out vec3 P,N;out float depth,phase;
+// Deform a unit sphere. A polar third harmonic gives the pinched end
+// a different curvature from the leading edge. Keep shear volume-neutral.
+vec3 shapeDrop(vec3 q,vec2 gradient){
+ float y=q.y;
+ float p3=.5*y*(5.*y*y-3.);
+ float odd=motion.x;
+ vec3 pt=q*(1.+odd*p3)/pow(1.+3.*odd*odd/7.,1./3.);
+ pt.y-=.085*odd;
+ float anis=1.+motion.y;
+ pt*=vec3(axes.x*anis,axes.y,axes.x/anis);
+ pt.xz+=pt.y*axes.zw;pt.y+=dot(gradient,pt.xz);
+ return pt;
+}
+void main(){
+ float a=TAU*xy.x,b=PI*(xy.y-.5);
+ vec3 q=vec3(cos(a)*cos(b),sin(b),sin(a)*cos(b));
+ float radius=length(cr.xz);
+ float slope=radius<.324?-1.10154*pow(radius/.324,1.15):.335;
+ float cling=1.-smoothstep(.64,1.42,(cr.y-hgt(radius))/cr.w);
+ vec2 gradient=cr.xz/max(radius,.0001)*slope*cling;
+ vec3 pt=shapeDrop(q,gradient);
+ vec3 e=normalize(cross(q,abs(q.y)>.95?vec3(1,0,0):vec3(0,1,0)));
+ vec3 f=cross(q,e);
+ P=cr.xyz+cr.w*pt;
+ vec3 A=shapeDrop(normalize(q+.002*e),gradient)-pt;
+ vec3 B=shapeDrop(normalize(q+.002*f),gradient)-pt;
+ N=normalize(cross(A,B));
+ depth=cr.w;phase=motion.x;gl_Position=project(P);
+}`;
+const water=program(dropVertex,wet);
+const shade=program(`layout(location=0) in vec2 xy;
+layout(location=1) in vec4 cr;
+layout(location=2) in vec4 axes;
+out vec2 q;out float str;
+void main(){
+ q=2.*xy-1.;
+ float h=cr.y-hgt(length(cr.xz))-channel(cr.xz);
+ str=(1.-smoothstep(.012,.17,h))*.84*min(1.,cr.w*2.6/max(.001,h));
+ vec2 p=cr.xz+q*(cr.w*axes.x*1.74+h*.22)-D1.xz*.27*h;
+ gl_Position=project(vec3(p.x,hgt(length(p))+.0014,p.y));
+}`,`in vec2 q;in float str;out vec4 color;
+void main(){
+ float r=length(q);
+ float darkness=(1.-smoothstep(.12,.94,r))*str;
+ color=vec4(vec3(.002,.005,.007)+vec3(.064,.137,.186)*exp(-sq((r-.48)*11.))*max(0.,q.y-q.x),darkness);
+}`);
+function batch(w,h){
+ let a=[],idx=[];
+ for(let j=0;j<=h;j++)for(let i=0;i<=w;i++){
+   a.push(i/w,j/h);
+   if(i*j){let k=j*(w+1)+i;idx.push(k-w-2,k-w-1,k,k-w-2,k,k-1)}
+ }
+ const arr=vao(a,[2]);gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint16Array(idx),gl.STATIC_DRAW);
+ const buf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buf);
+ for(let i=1;i<4;i++){gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,i===3?2:4,gl.FLOAT,false,40,(i-1)*16);gl.vertexAttribDivisor(i,1)}
+ return data=>{if(!data.length)return;gl.bindVertexArray(arr); gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(data),gl.DYNAMIC_DRAW);gl.drawElementsInstanced(gl.TRIANGLES,idx.length,gl.UNSIGNED_SHORT,0,data.length/10)};
+}
+const drawDrops=batch(36,24),drawMist=batch(12,8),drawShadows=batch(1,1);
+// Crown splash: a tapered polar membrane with rim fingers and a secondary spray.
+const crownShader=program(`layout(location=0) in vec3 pos;
+layout(location=1) in vec3 normal;
+out vec3 P,N;out float depth,phase;
+void main(){P=pos;N=normal;depth=.008;phase=-10.;gl_Position=project(P);}`,wet);
+const crownVAO=vao([],[3,3]),crownBuf=gl.getParameter(gl.ARRAY_BUFFER_BINDING);
+function drawSheet(vertices){
+ if(!vertices.length)return;
+ gl.bindVertexArray(crownVAO);gl.bindBuffer(gl.ARRAY_BUFFER,crownBuf);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(vertices),gl.DYNAMIC_DRAW);
+ gl.drawArrays(gl.TRIANGLES,0,vertices.length/6);
+}
+// Fixed-step particle dynamics. Mass is proportional to radius cubed.
+// Checkpoints allow exact backwards seeking without rewinding the music.
+const HZ=240,dt=1/HZ,gravity=7.82;
+const scaleM=.145, rhoWater=998, sigma=.0728, nuWater=1.004e-6;
+const timeStretch=sqrt(9.81/(scaleM*gravity));
+function dragRate(radius,speed){
+ const Re=max(.01,2*radius*scaleM*speed*scaleM*timeStretch/1.51e-5);
+ const cd=Re<1000?24/Re*(1+.15*Re**.687):.44;
+ return 3*1.204*cd*speed/(8*rhoWater*radius);
+}
+let seed=74741,stepNo=0,drops=[],springs=[],nextId=0;
+function rnd(){seed=(Math.imul(1664525,seed)+1013904223)>>>0;return seed/4294967296}
+let impacts=[];
+const checkpoints=[],cell=.064,grid=new Int32Array(64*64);
+const cellOf=(x,z)=>((x/cell+32)|0)+64*((z/cell+32)|0);
+const stats={fans:0,fingers:0,fragments:0,escaped:0,takeoff:0,land:0,split:0,merge:0,bounce:0,airSplit:0};
+function make(x,z,r){
+ return {id:nextId++,x,z,r,y:0,vx:0,vz:0,vy:0,phase:rnd()*TAU,adh:.48+.83*rnd(),flying:false,launch:-1,impact:-1,shock:0,split:0,splitTime:0,landTime:0,parent:-1,broken:-1,dead:false,next:-1,f0:0,lastKick:-1,mobility:.5+.5*rnd(),pathX:x,pathZ:z};
+}
+function place(){
+ // Material parcels within a patch overlap. The free surface is reconstructed
+ // from their combined thickness rather than drawn as individual ellipsoids.
+ for(let j=0;j<15;j++){
+   let a=TAU*j/15+.085*sin(j*8.2),r=.42+.33*rnd();
+   if(j%4===0)r=.286+.055*rnd();
+   for(let i=0;i<13;i++){
+     let b=a+.042*(i-6)+.029*(rnd()-.5),R=r+.037*sin(19*b)+.08*(rnd()-.5);
+     let p=make(sin(b)*R,cos(b)*R,.0145+.0105*rnd());
+     p.y=freeSurface(p.x,p.z,0);drops.push(p);
+   }
+ }
+ for(let j=0;j<9;j++){
+   let a=j*TAU/9+.25*rnd(),R=.13+.068*rnd();
+   for(let k=0;k<6;k++){
+     let b=a+.069*k;
+     drops.push(make(sin(b)*R,cos(b)*R,.011+.008*rnd()));
+     R+=.01;
+   }
+ }
+ for(let j=0;j<440;j++){
+   const a=TAU*rnd(),r=.834*sqrt(rnd());
+   if(r<.11)continue;
+   drops.push(make(sin(a)*r,cos(a)*r,.0024+.012*rnd()**3));
+ }
+}
+function save(){
+ checkpoints[stepNo/144]={seed,nextId,impacts:impacts.slice(),drops:drops.map(p=>({...p})),springs:springs.map(q=>({...q})),stats:{...stats}};
+}
+function restore(index){
+ const c=checkpoints[index];seed=c.seed;impacts=c.impacts.slice();nextId=c.nextId;drops=c.drops.map(p=>({...p}));springs=c.springs.map(q=>({...q}));stepNo=index*144;Object.assign(stats,c.stats);
+}
+const splashes=[{time:1.19,x:0,z:0,scale:.78,vel:.57,spokes:10,seed:.419}];
+function initialImpact(t,m){
+ impacts.push([t,0,0,.041,1.6]);
+ const pool=make(.007,0,.046);pool.impact=t;pool.shock=1;pool.y=.011;drops.push(pool);
+ // The crown feeds small jets and leaves a larger, persistent central bead.
+ let volume=pool.r**3;
+ for(let i=0;i<53;i++){
+    const a=.419+TAU*(.25+i%10)/10+(rnd()-.5)*.21;
+    const r=.0018+.0078*rnd()**2,d=.038+.021*rnd(),v=.105+.36*rnd();
+    const p=make(cos(a)*d,sin(a)*d,r);
+    volume-=r**3;p.flying=true;p.launch=t;p.vy=.49+.72*rnd();p.vx=cos(a)*v;p.vz=sin(a)*v;
+    p.y=freeSurface(p.x,p.z,m)+r;drops.push(p);
+ }
+ pool.r=Math.cbrt(volume/13);
+ for(let k=0;k<12;k++){
+   let a=k*2.39996,d=.024+.029*rnd(),p=make(cos(a)*d,sin(a)*d,pool.r);
+   p.vx=.21*cos(a);p.vz=.21*sin(a);p.impact=t;p.shock=.86;drops.push(p);
+ }
+}
+function breakup(p,t,m,speed,air){
+ // Secondary drops carry away mass and momentum. Equal and opposite recoil
+ // keeps the centre of mass of the parent and fragments on its previous arc.
+ if(p.r<.008||drops.length>1850)return;
+ const amount=min(.55,.15+.15*rnd()+.088*speed);
+ const n=min(11,2+Math.floor((p.r*125+speed)*(.55+.97*rnd())));
+ const volume=p.r**3;
+ let left=volume,dx=0,dy=0,dz=0,turn=p.phase+rnd()*TAU;
+ for(let j=0;j<n;j++){
+   const a=turn+2.39996*j+rnd()*.56;
+   const v=volume*amount/n*(.38+.99*rnd()),rad=Math.cbrt(v);
+   let f=(air?.73:.89)*p.r;
+   let xx=p.x+f*cos(a),zz=p.z+f*sin(a);
+   const kid=make(xx,zz,rad);
+   const lateral=(.12+.57*rnd())*min(1.42,speed*.58);
+   kid.vx=p.vx+cos(a)*lateral;kid.vz=p.vz+sin(a)*lateral;
+   kid.vy=air?p.vy+(rnd()-.63)*.79:Math.max(.34,(.21+.38*rnd())*speed)+.09;
+   kid.y=max(freeSurface(xx,zz,m)+.7*rad,p.y+(air?(rnd()-.5)*2*p.r:0));
+   kid.parent=p.id;kid.broken=t;kid.launch=t;kid.flying=true;kid.f0=kid.vy;
+   dx+=v*(kid.vx-p.vx);dz+=v*(kid.vz-p.vz);dy+=v*(kid.vy-p.vy);
+   left-=v;drops.push(kid);
+ }
+ p.broken=t;p.parent=-1;p.r=Math.cbrt(left);p.vx-=dx/left;p.vz-=dz/left;
+ if(air){p.vy-=dy/left;stats.airSplit++}
+ stats.split++;
+}
+// At 100 BPM a sixteenth lasts 150 ms. For the larger drops, bias the
+// takeoff coefficient toward a nearby physically reachable landing time.
+// Once the bead has separated, only dynamics and collisions affect its flight.
+function musicalSpeed(p,t,raw){
+ if(p.r<.006||raw<.79)return raw;
+ const estimates=2*raw/gravity;
+ let best=1e9,result=raw;
+ const grid=.15;
+ for(let i=Math.round((t+estimates)/grid)-1;i<=Math.round((t+estimates)/grid)+1;i++){
+   const when=i*grid,flight=when-t;
+   if(flight<.205||flight>.87)continue;
+   const x=p.x+p.vx*flight,z=p.z+p.vz*flight;
+   if(x*x+z*z>.86*.86)continue;
+   const end=freeSurface(x,z,excursion(when)[0])+.77*p.r;
+   const correction=dragRate(p.r,raw)*raw*flight/8;
+   const v=(end-p.y)/flight+gravity*(flight+dt)*.5+correction;
+   const delta=abs(v-raw)/raw;
+   if(delta>.205||v>2.46)continue;
+   let score=delta+(i%2?.03:0);
+   for(let j=0;j<beats.length;j++)if(abs(beats[j][0]-when)<.001)score-=.14;
+   if(score<best){best=score;result=v}
+ }
+ return mix(raw,result,.84+.12*sin(p.phase));
+}
+function launch(p,t,m,vel,rad){
+ const ease=clamp((p.r-.002)/.018),q=min(2.64,vel*(.336+.213*ease+.24*rnd())/(.98+.064*p.adh));
+ const az=rnd()*TAU;
+ const lateral=(.041+.188*rnd())*q;
+ const normalKick=-slope(rad)*q*(.136+.16*rnd())/max(.001,rad);
+ p.vx=.61*p.vx+lateral*cos(az)+normalKick*p.x;
+ p.vz=.61*p.vz+lateral*sin(az)+normalKick*p.z;
+ p.launch=t;p.flying=true;p.neck=0;
+ p.y=freeSurface(p.x,p.z,m)+p.r*.70;
+ p.vy=musicalSpeed(p,t,q);p.f0=p.vy;
+ p.split=p.r>.010&&q*q*p.r>.025&&rnd()<.57?1:0;
+ p.splitTime=t+.065+rnd()*.105;
+ if(p.r>.007&&q>.78){
+   const span=min(.144,.024+2.44*p.r+.032*rnd()+.008*p.adh);
+   p.neck=span*.71;
+   springs.push({x:p.x,z:p.z,start:t,span,id:p.id,rad:p.r});
+ }
+ stats.takeoff++;
+}
+// Each contiguous arc of the wet trough feeds a fan. The mass of a finger
+// travels with its leading parcel until the ligament pinches in the air.
+// Immutable launch parameters are shared across seek checkpoints.
+function liftFans(kick,t,m,vel){
+ const power=beats[kick][1],count=5+Math.floor(3.7*power);
+ const offset=.17*kick+.16*sin(kick*9.7),arc=TAU/count;
+ const buckets=Array.from({length:count},()=>[]);
+ for(const p of drops){
+   if(p.flying||p.dead||t-p.landTime<.044)continue;
+   const r=hypot(p.x,p.z);
+   if(r<.239||r>.512||p.r<.004)continue;
+   const sector=Math.round((Math.atan2(p.x,p.z)-offset)/arc);
+   buckets[(sector%count+count)%count].push(p);
+ }
+ for(let i=0;i<count;i++){
+   const wet=buckets[i],mass=wet.reduce((s,p)=>s+p.r**3,0);
+   if(mass<.000013)continue;
+   const c=offset+i*arc;
+   const peak=power*(.77+.25*rnd());
+   const fraction=min(.335,(.12+.192*peak)*(.79+.36*rnd()));
+   const v=min(.000054,mass*fraction);
+   const n=max(2,min(7,Math.round(v/.0000105+1.4*rnd())));
+   const spread=arc*(.45+.49*rnd()),center=c+arc*(rnd()-.5)*.15;
+   const dir=rnd()<.19?-1:1,rad=.335+.041*rnd(),sweep=.16*(rnd()-.5);
+   const p0=TAU*rnd(),push=dir*(.32+.42*rnd()),tilt=(rnd()-.5)*.68;
+   const gain=.69+.41*rnd();
+   const weights=Array.from({length:n},()=>.06+1.84*rnd()**2.2);
+   const sum=weights.reduce((s,x)=>s+x,0);
+   for(const p of wet){
+     p.r*=Math.cbrt(1-v/mass);p.lastKick=kick;
+     p.shock=peak;p.impact=t;
+     p.vx+=(rnd()-.5)*.31;p.vz+=(rnd()-.5)*.31;
+   }
+   for(let j=0;j<n;j++){
+     const u=(j+.29*(rnd()-.5))/(n-1),a=center+(u-.5)*spread;
+     const r=rad+.016*sin(p0+5*u)+.008*(rnd()-.5),sx=sin(a),sz=cos(a);
+     const q=make(sx*r,sz*r,Math.cbrt(v*weights[j]/sum));
+     const outward=push*(.75+.45*rnd())+.14*sin(7*u+p0),cross=sweep+tilt+(u-.5)*.39;
+     q.vx=outward*sx+cross*sz;q.vz=outward*sz-cross*sx;
+     q.y=freeSurface(q.x,q.z,m)+.008;
+     const crest=.53+.25*sin(PI*clamp(u))+.19*sin(u*7.1+p0)+.34*rnd();
+     const speed=min(2.85,max(.98,(.42+.665*vel)*gain*crest));
+     q.vy=mix(speed,musicalSpeed(q,t,speed),.52);
+     q.f0=q.vy;q.launch=t;q.flying=true;q.lastKick=kick;
+     const duration=min(.274,.066+.029*q.vy+q.r*2.9+.068*rnd());
+     const nb=4+Math.floor(3.5*rnd()),parts=[];
+     let total=0;
+     for(let l=0;l<nb;l++){
+       const f=l/(nb-1);
+       const weight=l===0?.52+.57*rnd():.071+.74*rnd()**1.48;
+       parts.push({u:1-.46*f+(l>0&&l<nb-1?.032*(rnd()-.5):0),weight});
+       total+=weight**3;
+     }
+     for(const b of parts)b.r=q.r*b.weight/Math.cbrt(total);
+     q.jet={x:q.x,z:q.z,a,group:kick*16+i,j,n,parts,duration,
+       bend:(rnd()-.5)*.044,phase:p0+u*4.8,rad:q.r,
+       web:.176+.024*peak+.026*sin(p0)+.027*rnd()};
+     q.splitTime=t+duration;
+     drops.push(q);stats.takeoff++;stats.fingers++;
+   }
+   stats.fans++;
+ }
+}
+// Curve through the moving root and a ballistically advected tip. Twist
+// and radial bowing vanish at both ends. The root follows the membrane.
+function jetLine(q,m,t){
+ const f=q.jet,age=t-q.launch;
+ return {f,age,x:f.x,z:f.z,y:freeSurface(f.x,f.z,m)-.003,
+   X:q.x,Y:q.y,Z:q.z,sx:sin(f.a),sz:cos(f.a),
+   twist:age*8.5+f.phase,stretch:smooth(age/.115)};
+}
+function locationOnJet(l,u){
+ const {x,y,z,X,Y,Z,f,sx,sz,twist,stretch}=l;
+ const w=sin(PI*u)*stretch;
+ const r=w*(f.bend+.0105*sin(twist+4.6*u)+.0024*cos(13*u+twist));
+ const k=w*.009*sin(twist*1.8-5.8*u);
+ return [mix(x,X,u)+sx*r+sz*k,mix(y,Y,u),mix(z,Z,u)+sz*r-sx*k];
+}
+function pinch(q,t,m){
+ const f=q.jet,l=jetLine(q,m,t),pieces=f.parts;
+ const vx=q.vx,vy=q.vy,vz=q.vz,r=q.r;
+ let dx=0,dy=0,dz=0;
+ const gap=max(.025,l.Y-l.y);
+ let prev=q;
+ for(let j=1;j<pieces.length;j++){
+   const b=pieces[j],[x,y,z]=locationOnJet(l,b.u);
+   const kid=make(x,z,b.r),inv=1-b.u;
+   kid.y=y;kid.vx=vx*(1-inv)+.44*(rnd()-.5);kid.vz=vz*(1-inv)+.44*(rnd()-.5);
+   kid.vy=vy-(.16+gap*1.18)*inv+.32*(rnd()-.5);
+   kid.launch=t;kid.flying=true;kid.broken=t;kid.f0=q.f0;
+   kid.trail=prev.id;kid.thin=.019+.040*rnd();kid.lastKick=q.lastKick;
+   const w=b.r**3;
+   dx+=w*(kid.vx-vx);dy+=w*(kid.vy-vy);dz+=w*(kid.vz-vz);
+   drops.push(kid);prev=kid;stats.fragments++;
+ }
+ q.r=pieces[0].r;
+ const v=q.r**3;
+ // Share a uniform correction to keep the volume-weighted momentum.
+ const count=pieces.length-1;
+ for(let j=drops.length-count;j<drops.length;j++){
+   drops[j].vx-=dx/(r**3);drops[j].vy-=dy/(r**3);drops[j].vz-=dz/(r**3);
+ }
+ q.vx-=dx/(r**3);q.vy-=dy/(r**3);q.vz-=dz/(r**3);
+ q.jet=null;q.broken=t;q.launch=t;q.released=true;q.neck=0;
+ stats.airSplit++;stats.split++;
+}
+
+function land(p,t,m,vel,r){
+ // Collision in the moving surface frame. Retain some tangential speed.
+ const grad=freeSurface(p.x,p.z,m)>surface(p.x,p.z,m)+.0001?0:slope(r),gx=grad*p.x/max(r,.0001),gz=grad*p.z/max(r,.0001);
+ const incoming=vel-p.vy+gx*p.vx+gz*p.vz;
+ if(incoming<=0)return;
+ const vn=incoming/sqrt(1+grad*grad);
+ const impulse=incoming/(1+grad*grad);
+ p.jet=null;p.trail=null;p.released=false;p.impact=t;p.shock=min(1.45,vn*.63);p.landTime=t;
+ p.vx=.48*p.vx-.31*gx*impulse;p.vz=.48*p.vz-.31*gz*impulse;
+ p.y=freeSurface(p.x,p.z,m)+p.r*.34;p.split=0;stats.land++;
+ if(p.r>.006&&vn>.66)impacts.push([t,p.x,p.z,p.r,min(1.4,p.r*vn*27)]);
+ const energetic=p.r>.011&&vn*vn*p.r>.045;
+ const bounce=(vn>1.22+.44*p.adh&&p.r>.0051&&rnd()<.12)||(vel>2.25&&rnd()<.14);
+ p.vy=min(2.50,max(0,vel+(.15+.185*rnd())*impulse));
+ if(energetic&&rnd()<.29)breakup(p,t,m,vn,false);
+ if(bounce&&p.vy>.34){
+   p.vy=musicalSpeed(p,t,p.vy);p.launch=t;p.neck=0;p.f0=p.vy;p.flying=true;
+   stats.bounce++;
+ }else{
+   p.flying=false;p.vy=0;p.vx*=.67;p.vz*=.67;p.pathX=p.x;p.pathZ=p.z;
+ }
+}
+function unite(a,b){
+ const u=a.r**3,v=b.r**3,k=v/(u+v);
+ a.x=mix(a.x,b.x,k);a.z=mix(a.z,b.z,k);a.y=mix(a.y,b.y,k);
+ a.vx=mix(a.vx,b.vx,k);a.vz=mix(a.vz,b.vz,k);a.vy=mix(a.vy,b.vy,k);
+ a.r=Math.cbrt(u+v);b.dead=true;
+ if(a.flying){a.join=stepNo*dt;a.joinAmp=2.6*k*(1-k)}stats.merge++;
+}
+function coalesce(){
+ grid.fill(-1);
+ for(let i=0;i<drops.length;i++){
+   let p=drops[i];if(p.dead)continue;
+   const key=cellOf(p.x,p.z);
+   if(key<65||key>4030)continue;
+   scan:for(let j=-64;j<=64;j+=64)for(let k=-1;k<=1;k++){
+     for(let o=grid[key+j+k];o!==-1;o=drops[o].next){
+       const q=drops[o];if(q.dead||p.flying!==q.flying)continue;
+       const sum=p.r+q.r;let d=(p.x-q.x)**2+(p.z-q.z)**2;
+       if(!p.flying){
+         // Short-range pressure in the wet layer, adhesion and viscous drag.
+         // Keep large neighbours as separate parcels so a lake can change shape.
+         if(d>6.25*sum*sum)continue;
+         if(d>.60*sum*sum||p.r**3+q.r**3>.024**3){
+           let L=sqrt(d+.00000001),u=L/sum;
+           const impulse=(.82-u)*.024*min(1.,(2.5-u)*.8),inertia=q.r**3/(q.r**3+p.r**3);
+           let fx=(p.x-q.x)/L*impulse+(q.vx-p.vx)*.148;
+           let fz=(p.z-q.z)/L*impulse+(q.vz-p.vz)*.148;
+           p.vx+=fx*inertia;p.vz+=fz*inertia;q.vx-=fx*(1-inertia);q.vz-=fz*(1-inertia);
+           continue;
+         }
+       }
+       if(d>1.27*sum*sum)continue;
+       if(p.flying){
+         if(p.jet||q.jet)continue;
+         d+=(p.y-q.y)**2;
+         if(d>.49*sum*sum||hypot(p.vy-q.vy,p.vx-q.vx,p.vz-q.vz)>.51||stepNo*dt-max(p.launch,q.launch)<.058)continue;
+       }
+       if(p.r>q.r)unite(p,q);else {unite(q,p);break scan}
+     }
+   }
+   if(!p.dead){p.next=grid[key];grid[key]=i}
+ }
+ drops=drops.filter(p=>!p.dead);
+}
+function advance(){
+ const t=++stepNo*dt;
+ const m=excursion(t)[0],last=excursion(t-dt)[0],next=excursion(t+dt)[0];
+ const vel=(next-last)*HZ*.5,acc=(next+last-2*m)*HZ*HZ;
+ if(stepNo===286)initialImpact(t,m);
+ for(let j=0;j<beats.length;j++){
+   if(stepNo===Math.round((beats[j][0]+.063)*HZ))liftFans(j,t,m,vel);
+ }
+ let n=drops.length;
+ let kick=-1;
+ if(vel>.85&&acc<-12){
+   for(let j=0;j<beats.length;j++)if(t>beats[j][0]&&t-beats[j][0]<.102){kick=j;break}
+ }
+ for(let i=0;i<n;i++){
+   const p=drops[i];if(p.dead)continue;
+   if(p.flying){
+     // Semi-implicit gravity and quadratic drag are stronger on small droplets.
+     const drag=dragRate(p.r,sqrt(p.vy*p.vy+p.vx*p.vx+p.vz*p.vz));
+     let decay=1/(1+drag*dt);
+     p.vx*=decay;p.vz*=decay;p.vy=p.vy*decay-gravity*dt;
+     p.x+=dt*p.vx;p.z+=dt*p.vz;p.y+=dt*p.vy;
+     let r=sqrt(p.x*p.x+p.z*p.z);
+     if(r>1.254){if(p.y<-.84){stats.escaped+=p.r**3;p.dead=true;}continue}
+     if(p.jet&&t>=p.splitTime&&p.y>freeSurface(p.x,p.z,m)+.045)pinch(p,t,m);
+     if(p.split&&t>=p.splitTime){p.split=0;breakup(p,t,m,p.f0,true)}
+     if(t-p.launch>(p.jet?.065:.029)&&p.y<freeSurface(p.x,p.z,m)+p.r*.75)land(p,t,m,vel*flex(r),r);
+   }else{
+     let r=sqrt(p.x*p.x+p.z*p.z),w=flex(r);
+     // Tangential gravity and apparent gravity in the accelerating cone frame.
+     // Pinning increases for thin films. The rounded root collects runoff.
+     let k=slope(r);
+     if(abs(r-.326)<.032)k=mix(-.83,.335,smooth((r-.294)/.064));
+     const rr=max(.002,r),cap=clamp((p.r-.002)*60);
+     const down=-k/(1+k*k)*(gravity+.103*acc*w);
+     const creep=(.022+.978*cap)*p.mobility;
+     const pin=1/(1+(9.8+6*p.adh+5*(1-cap))*dt);
+     let along=down*creep/rr;
+     let shear=.31*sin(18*p.x-23*p.z+2.1*t)+.17*cos(49*p.z+t);
+     p.vx=pin*(p.vx+dt*(p.x*along+p.z*shear*creep));
+     p.vz=pin*(p.vz+dt*(p.z*along-p.x*shear*creep));
+     p.x+=p.vx*dt;p.z+=p.vz*dt;
+     p.pathX+=dt*6.3*(p.x-p.pathX);p.pathZ+=dt*6.3*(p.z-p.pathZ);
+     p.y=freeSurface(p.x,p.z,m)+p.r*.31;
+     if(kick>=0&&p.lastKick!==kick&&w>.35&&t-p.landTime>.052&&-acc*w>gravity+.36*p.adh/max(.003,p.r)){
+       p.lastKick=kick;
+       const strength=beats[kick][1];
+       // Local rupture of the film. Only part of its volume takes off.
+       if((r<.239||r>.512)&&p.r>.006&&rnd()<(.046+.128*strength)*cap**.36&&drops.length<1480){
+         const available=p.r**3;
+         const fraction=(.048+.15*rnd())*strength;
+         const n=p.r>.017&&rnd()<.41?2:1;
+         for(let j=0;j<n;j++){
+           const a=TAU*rnd(),f=.72*p.r*rnd();
+           const q=make(p.x+cos(a)*f,p.z+sin(a)*f,Math.cbrt(available*fraction/n));
+           q.vx=p.vx;q.vz=p.vz;q.lastKick=kick;
+           launch(q,t,m,vel*w,r);drops.push(q);
+         }
+         p.r=Math.cbrt(available*(1-fraction));
+         p.vx+=(rnd()-.5)*.72;p.vz+=(rnd()-.5)*.72;
+         p.impact=t;p.shock=.84;
+       }
+     }
+   }
+ }
+ if(stepNo%5===0){coalesce();impacts=impacts.filter(a=>t-a[0]<.415)}
+ if(springs.length)springs=springs.filter(q=>t-q.start<q.span);
+ if(stepNo%144===0)save();
+}
+function atTime(t){
+ const target=Math.round(t*HZ);
+ if(target<stepNo||target-stepNo>144){
+   let i=Math.floor(target/144);
+   while(i&&!checkpoints[i])i--;
+   if(target<stepNo||i*144>stepNo)restore(i);
+ }
+ while(stepNo<target)advance();
+ return drops;
+}
+place();save();
+
+// Shared indexed water mesh. Derive normals after the sheet curls and the
+// necks contract so the light follows the local thickness and tangent.
+const fanVAO=vao([],[3,3]),fanBuffer=gl.getParameter(gl.ARRAY_BUFFER_BINDING);
+const fanIndex=gl.createBuffer();gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,fanIndex);
+let verts=new Float32Array(6*190000),indices=new Uint32Array(6*190000),vn=0,en=0;
+function drawFans(){
+ if(!en)return;
+ gl.bindVertexArray(fanVAO);gl.bindBuffer(gl.ARRAY_BUFFER,fanBuffer);
+ gl.bufferData(gl.ARRAY_BUFFER,verts.subarray(0,vn),gl.DYNAMIC_DRAW);
+ gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,indices.subarray(0,en),gl.DYNAMIC_DRAW);
+ gl.drawElements(gl.TRIANGLES,en,gl.UNSIGNED_INT,0);
+}
+function point3(p){
+ verts[vn]=p[0];verts[vn+1]=p[1];verts[vn+2]=p[2];vn+=6;
+}
+function gridFaces(start,n,m,closed){
+ if(vn>verts.length||en+n*m*6>indices.length)throw Error('Splash mesh overflow');
+ const stride=6*(m+1);
+ for(let j=0;j<=n;j++){
+   for(let i=0;i<=m;i++){
+     const k=start+j*stride+i*6;
+     let a=min(k+6,start+j*stride+m*6),b=max(start+j*stride,k-6);
+     if(closed){if(!i)b=k+(m-1)*6;if(i===m)a=k-(m-1)*6}
+     const c=j===n?k:k+stride,d=!j?k:k-stride;
+     const ax=verts[a]-verts[b],ay=verts[a+1]-verts[b+1],az=verts[a+2]-verts[b+2];
+     const bx=verts[c]-verts[d],by=verts[c+1]-verts[d+1],bz=verts[c+2]-verts[d+2];
+     const X=ay*bz-az*by,Y=az*bx-ax*bz,Z=ax*by-ay*bx,L=1/(sqrt(X*X+Y*Y+Z*Z)||1);
+     verts[k+3]=X*L;verts[k+4]=Y*L;verts[k+5]=Z*L;
+     if(i*j){
+       const v=k/6;
+       indices[en++]=v-m-2;indices[en++]=v-m-1;indices[en++]=v;
+       indices[en++]=v-m-2;indices[en++]=v;indices[en++]=v-1;
+     }
+   }
+ }
+}
+const cross3=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+function norm3(a){
+ const len=sqrt(a[0]**2+a[1]**2+a[2]**2)||1;
+ return [a[0]/len,a[1]/len,a[2]/len];
+}
+function hose(path,radii,sides=10,flat=1){
+ let start=vn,axis=[1,0,0];
+ for(let j=0;j<path.length;j++){
+   const p=path[j],a=path[max(0,j-1)],b=path[min(path.length-1,j+1)];
+   const tangent=norm3([b[0]-a[0],b[1]-a[1],b[2]-a[2]]);
+   if(!j&&abs(tangent[0])>.9)axis=[0,0,1];
+   const up=norm3(cross3(tangent,axis));axis=cross3(up,tangent);
+   for(let i=0;i<=sides;i++){
+     const angle=TAU*i/sides,c=radii[j]*cos(angle)*flat,s=radii[j]*sin(angle)/flat;
+     for(let d=0;d<3;d++)verts[vn+d]=p[d]+c*axis[d]+s*up[d];
+     vn+=6;
+   }
+ }
+ gridFaces(start,path.length-1,sides,true);
+}
+function finger(q,l){
+ const {age,f}=l,span=l.Y-l.y;
+ if(span<.002)return;
+ const phase=age/f.duration;
+ const snap=smooth((phase-.61)/.26),pull=smooth((phase-.72)/.275);
+ const thickness=min(.026,f.rad)*min(1.27,sqrt(.096/max(.038,span)));
+ const growth=smooth(span/.048);
+ const parts=f.parts;
+ // The bottom retracts into the pool while the upper ligament continues.
+ const cut=.18+.095*sin(q.phase);
+ const begin=(cut+(parts.at(-1).u-cut)*pull)*smooth((phase-.77)/.13);
+ const path=[],radii=[];
+ const neck=(u)=>1-.988*snap*exp(-(((u-cut)*16)**2));
+ function radius(u){
+   const ripple=1+.24*sin(18*u+q.phase+age*18)+.12*cos(36*u+f.phase-17*age);
+   let a=thickness*(.59+.91*exp(-u*10)+.16*cos(6*u+f.phase))*ripple*neck(u);
+   let f1=smooth((phase-.48)/.52);
+   a*=1-.87*f1;
+   for(let j=0;j<parts.length;j++){
+     const p=parts[j],du=(u-p.u)*span;
+     const width=max(.0037,p.r*(1.04+.19*f1));
+     const length=width*(1.28+.55*(1-f1));
+     const lobe=width*exp(-.79*(du/length)**2)*(j?sqrt(f1):.49+.51*f1);
+     a=sqrt(a*a+lobe*lobe);
+   }
+   return a*(.42+.58*growth);
+ }
+ for(let i=0;i<=42;i++){
+   const u=mix(begin,1,i/42);
+   let v=radius(u);
+   if(i<5)v*=mix(1,sqrt(1-(1-i/5)**2),smooth((phase-.77)/.15));
+   path.push(locationOnJet(l,u));radii.push(v);
+ }
+ const last=path.at(-1),prev=path.at(-3);
+ const dir=norm3(last.map((x,i)=>x-prev[i])),r=radii.at(-1);
+ for(let k=1;k<=6;k++){
+   let a=PI/2*k/6;
+   path.push(last.map((x,i)=>x+dir[i]*r*1.26*sin(a)));radii.push(r*cos(a));
+ }
+ hose(path,radii,12,1+.105*sin(f.phase));
+ if(begin>0&&pull<1){
+   const pts=[],rr=[];
+   for(let j=0;j<=10;j++){
+     const v=j/10,u=cut*(1-pull)*v;
+     pts.push(locationOnJet(l,u));rr.push(radius(u)*sqrt(1-v*v)*(1-pull));
+   }
+   hose(pts,rr,9);
+ }
+}
+function curtain(a,b){
+ const f=a.f,g=b.f,age=a.age;
+ const life=age/min(f.web,g.web,.91*f.duration,.91*g.duration);
+ if(life>=1)return;
+ const low=min(a.Y-a.y,b.Y-b.y);
+ if(low<.003)return;
+ const rise=smooth(low/.042),retreat=1-smooth((life-.64)/.36);
+ const n=16,m=20,start=vn,lip=[],rr=[];
+ const phi=f.phase+f.j*1.32;
+ const bow=.24+.16*sin(phi);
+ function web(s,k){
+   const fold=sin(PI*s),v=fold*fold;
+   const edge=.974-bow*fold-.118*v*sin(phi+6*s+life*4)-.072*v*sin(13*s+phi);
+   const h=min(.992,edge)*retreat*k;
+   const A=locationOnJet(a,h),B=locationOnJet(b,h);
+   const flute=fold*rise*(.014*sin(4*s+phi+k*5+age*15)+.005*sin(s*12+k*4-phi)+.0025*sin(s*19-8*k+phi)+.0013*cos(s*27+14*k+18*age));
+   const r=flute*sqrt(k)*retreat+fold*.026*k**4*retreat;
+   const p=[mix(A[0],B[0],s)+a.sx*r,mix(A[1],B[1],s)+v*k*.009*sin(3*phi+k*6)*retreat,mix(A[2],B[2],s)+a.sz*r];
+   p[1]-=.009*(1-k)**3;
+   return p;
+ }
+ // A membrane opens around a receding curved rim, then collapses back.
+ const hole=smooth((life-.42-.137*sin(phi*4.42))/.36);
+ if(hole>.012&&cos(phi*3.8)<.12){
+   const ring=[],rim=[];
+   const cx=.5+.104*sin(phi),cy=.55+.091*cos(phi*1.45);
+   for(let j=0;j<=11;j++){
+     for(let i=0;i<=64;i++){
+       const d=i/16;
+       const x=d<1?d:d<2?1:d<3?3-d:0;
+       const y=d<1?0:d<2?d-1:d<3?1:4-d;
+       const a=Math.atan2(y-cy,x-cx);
+       const r=hole*(1+.13*sin(3*a+phi+life*6));
+       const s=mix(cx+.29*cos(a)*r,x,j/11),k=mix(cy+.23*sin(a)*r,y,j/11);
+       const p=web(s,k);
+       point3(p);
+       if(!j){ring.push(p);rim.push(.0034*rise*retreat*sqrt(hole)*(1+.42*cos(4*a+phi)))}
+     }
+   }
+   gridFaces(start,11,64,true);hose(ring,rim,8);
+ }else{
+   for(let j=0;j<=n;j++)for(let i=0;i<=m;i++)point3(web(i/m,j/n));
+   gridFaces(start,n,m,false);
+ }
+ for(let i=0;i<=m;i++){
+   const s=i/m;
+   lip.push(web(s,1));rr.push((.0059+.0029*cos(11*s+phi)+.0021*sin(phi+23*s+age*12))*sqrt(retreat)*rise);
+ }
+ hose(lip,rr,10);
+}
+function renderFans(list,t,m){
+ vn=0;en=0;
+ let prev=null;
+ const map=new Map();
+ for(const p of list){
+   if(!p.flying)continue;
+   if(p.jet){
+     const l=jetLine(p,m,t);finger(p,l);
+     if(prev&&prev.f.group===l.f.group&&prev.f.j+1===l.f.j)curtain(prev,l);
+     prev=l;
+   }else if(t-p.broken<.075){
+     map.set(p.id,p);
+     const other=map.get(p.trail);
+     if(!other)continue;
+     let k=(t-p.broken)/p.thin;
+     if(k>=1)continue;
+     const pts=[],rr=[];
+     for(let i=0;i<=10;i++){
+       let v=i/10;
+       pts.push([mix(p.x,other.x,v),mix(p.y,other.y,v),mix(p.z,other.z,v)]);
+       rr.push(min(.007,min(other.r,p.r)*.72)*(.41+.58*cos(PI*v)**2)*(1-smooth(k)));
+     }
+     hose(pts,rr,8);
+   }
+ }
+}
+// Opening macro. A swelling end on a falling filament retracts as the
+// capillary necks break. The trailing lobes join the impact crown in order.
+function opening(t){
+ if(t>1.85)return;
+ const beads=[[1.19,.041,.001,0],[1.399,.011,.008,-.006],[1.518,.019,-.008,.008],[1.635,.006,-.009,.001],[1.788,.014,-.003,-.015]];
+ const curve=beads.map(([impact,r,x,z],i)=>{
+   const age=t-impact,s=smooth(age/.053),dt=min(t,impact);
+   const wob=sin(6.4*t+i*2.1);
+   const h=(1+.223*wob+.33*(1-smooth((t-.65)/.42)))*(1-.84*s);
+   const width=r*(1-.84*s)/sqrt(h);
+   const y=.011+(1-s)*h*r+.216*(impact*impact-dt*dt)/(1.19*1.19)-.018*s;
+   return {x:x+.007*sin(4.5*t+i*.87)*(1-t/impact),y,z,rx:width,ry:h*r,s,wob,impact};
+ });
+ // Blend the axial profiles before revolving. As the neck vanishes it
+ // splits the contour into disjoint surfaces without overlapping spheres.
+ let path=[],rr=[];
+ const finish=()=>{
+   if(path.length>2){
+     const width=min(10,Math.floor(rr.length*.12));
+     for(let pass=0;pass<2;pass++){
+       const src=rr.slice();
+       for(let j=1;j<src.length-1;j++){
+         const half=min(width,j,src.length-1-j);
+         let total=0,v=0;
+         for(let k=-half;k<=half;k++){
+           const w=(half+1-abs(k))**2;total+=w;v+=src[j+k]*w;
+         }
+         rr[j]=v/total;
+       }
+     }
+     hose(path,rr,48,1+.026*sin(7*t));
+   }
+   path=[];rr=[];
+ };
+ let j=0;
+ for(let i=0;i<=660;i++){
+   const y=curve[0].y-curve[0].ry+i*.00081;
+   while(j+1<curve.length&&curve[j+1].y<y)j++;
+   const a=curve[j],b=curve[min(4,j+1)];
+   const s=clamp((y-a.y)/max(.0001,b.y-a.y));
+   let r2=-1;
+   for(const p of curve){
+     const v=(y-p.y)/p.ry;
+     if(abs(v)>1.6)continue;
+     const taper=1-(.12*p.wob+.142*(1-smooth((t-.64)/.36)))*v;
+     r2=max(r2,(p.rx*taper)**2*(1-v*v));
+   }
+   if(y>=a.y&&j<4){
+     const progress=smooth((t-.55-j*.127)/.414);
+     const base=(.011+.0017*sin(4*s+8*t+j)+.0018*cos(9*s-6*t))*(1-.235*j);
+     const gapA=a.y+a.ry,gapB=b.y-b.ry;
+     const u=clamp((y-gapA)/max(.0002,gapB-gapA));
+     const tube=(base**2)*(1-1.08*progress-1.04*progress*exp(-(((u-.53)*3.2)**2)));
+     const w=.00031*(1-progress)**2+.000014;
+     r2=max(r2,tube)+w*.25*max(0,1-abs(r2-tube)/w)**2;
+   }
+   if(r2<=0){if(path.length){path.push([path.at(-1)[0],y,path.at(-1)[2]]);rr.push(.00003);finish()}continue}
+   const x=mix(a.x,b.x,smooth(s))+.0016*sin(41*y+3*t),z=mix(a.z,b.z,smooth(s));
+   if(!path.length){path.push([x,y-.00074,z]);rr.push(.00003)}
+   path.push([x,y,z]);rr.push(sqrt(r2));
+ }
+ finish();
+}
+
+// Surface water. Project mobile parcels and their trailing film to a common
+// thickness map, then displace a welded grid so adjoining lobes share a surface.
+const deposit=program(`
+layout(location=0) in vec2 corner;
+layout(location=1) in vec4 center;
+layout(location=2) in vec4 shape;
+layout(location=3) in vec2 detail;
+out vec2 q;
+flat out vec4 props;
+void main(){
+ q=corner*2.-1.;
+ vec2 axis=shape.xy;
+ vec2 side=vec2(-axis.y,axis.x);
+ vec2 x=center.xy+axis*q.x*center.z+side*q.y*center.w;
+ props=vec4(shape.zw,detail);
+ gl_Position=vec4(x/.92,0.,1.);
+}`,`in vec2 q;flat in vec4 props;out vec4 color;
+void main(){
+ float b=props.y;
+ vec2 p=q;
+ p.y+=.103*sin(4.17*q.x+b)+.045*sin(b*3.1+9.*q.x);
+ p.x+=.062*sin(5.2*q.y+1.41*b);
+ p.y*=1.-.30*q.x;
+ float d=dot(p,p);
+ float k=max(0.,1.-d);
+ float thickness=props.x*k*k*(1.+.16*p.x);
+ float wave=props.z*cos(10.*sqrt(d)-props.w*28.)*k*k;
+ color=vec4(12.*thickness,thickness*12.*wave,0.,0.);
+}`);
+const layers=`
+uniform sampler2D filmMap;
+float nois(vec2 x){
+ vec2 p=floor(x),f=fract(x);f=f*f*(3.-2.*f);
+ return mix(mix(hash(p),hash(p+vec2(1,0)),f.x),mix(hash(p+vec2(0,1)),hash(p+1.),f.x),f.y);
+}
+vec2 deformUV(vec2 x){
+ vec2 u=vec2(nois(x*31.),nois(x*27.+13.))-.5;
+ vec2 v=vec2(nois(x*99.+7.),nois(x*105.+5.))-.5;
+ return x+.0043*u+.00096*v;
+}
+uniform sampler2D displacement;
+uniform vec4 wk,amp,quad;
+float standing(vec2 x,float depth){
+ // Superpose radial modes pinned to the circular seam and two crossed
+ // standing waves. Phase speeds in the scattered component vary with depth.
+ float r=length(x),a=atan(x.y,x.x);
+ float z=r-.327;
+ vec4 ring=cos(wk*z+.26*sin(6.*a));
+ vec4 n=vec4(10.,14.,17.,22.);
+ vec4 lobes=cos(n*a+.38)*cos(z*sqrt(max(vec4(10.),wk*wk-n*n/0.1069)));
+ vec2 axis=mat2(.866,.5,-.5,.866)*x;
+ vec4 cells=cos(wk*axis.x)*.54+cos(wk*axis.y+.57)*.46;
+ float resonant=dot(ring*.8+lobes*.46+cells*.57,amp)+.28*dot(lobes-cells,quad);
+ float returned=textureLod(displacement,.5+x/1.84,0.).r;
+ float h=.0051*resonant+.0024*tanh(returned);
+ return .0064*tanh(h/.0064)*smoothstep(.00025,.0055,depth);
+}
+vec2 liquid(vec2 x){
+ vec2 v=textureLod(filmMap,.5+deformUV(x)/1.84,0.).rg/12.;
+ float r=length(x);
+ float h=max(0.,v.x-.00032);
+ float depth=channel(x);
+ float bulk=.029*(1.-exp(-h*26.));
+ bulk=mix(bulk,max(depth+.084*bulk,bulk*.59),smoothstep(.0,.005,depth));
+ h=max(h,depth);
+ float edge=smoothstep(.0,.0029,h);
+ float crest=standing(x,bulk)+.085*v.y;
+ float profile=bulk+.00091*sqrt(edge)+edge*crest;
+ return vec2(max(0.,profile),h);
+}
+`;
+const poolShader=program(layers+`
+layout(location=0) in vec2 pos;
+out vec3 P;
+void main(){
+ float r=length(pos);
+ float h=hgt(r)+liquid(pos).x;
+ P=vec3(pos.x,h+.00031,pos.y);
+ gl_Position=project(P);
+}`,layers+`
+in vec3 P;
+out vec4 color;
+// Estimate the intersection with the dry cone by marching a refracted ray
+// to the same analytic profile used for the mechanical collision model.
+vec3 traceBottom(vec3 p,vec3 ray,float thickness){
+ float dist=0.;
+ for(int i=0;i<4;i++){
+   vec3 q=p+ray*dist;
+   float r=length(q.xz);
+   float gradient=r<.324?-1.10154*pow(r/.324,1.15):.335;
+   float slope=gradient*dot(q.xz,ray.xz)/max(.0001,r);
+   dist=clamp(dist+(q.y-hgt(r))/max(.26,slope-ray.y),0.,3.25*thickness+.0005);
+ }
+ return p+dist*ray;
+}
+float fibres(vec2 loc){
+ vec2 q=mat2(.781,.625,-.625,.781)*loc*137.;
+ float lod=1.-smoothstep(.46,1.72,max(fwidth(q.x),fwidth(q.y)));
+ float over=step(2.,mod(floor(q.x)+floor(q.y),4.));
+ float d=mix(q.x,q.y,over);
+ float yarn=.38+.76*sin(PI*fract(d));
+ float dir=.87+.26*over;
+ return mix(1.,yarn*dir,lod);
+}
+void main(){
+ vec2 u=P.xz;
+ vec2 drop=liquid(u);
+ float r=length(u);
+ if(drop.y<.00002||r>.872)discard;
+ vec2 d=vec2(.00205,0.);
+ float h1=liquid(u+d).x,h2=liquid(u-d).x,h3=liquid(u+d.yx).x,h4=liquid(u-d.yx).x;
+ vec2 slope=vec2(h1-h2,h3-h4)/(2.*d.x);
+ float grad=r<.324?-1.10154*pow(r/.324,1.15):.335;
+ vec2 ground=grad*P.xz/max(.00001,r);
+ vec3 n=normalize(vec3(-ground.x-slope.x,1.,-ground.y-slope.y));
+ vec3 v=normalize(eye-P),s=reflect(-v,n);
+ if(dot(v,n)<0.)n=-n;
+ float ci=sat(dot(v,n)),ct=sqrt(1.-(1.-ci*ci)/(1.333*1.333));
+ float fr=.5*(sq((ci-1.333*ct)/(ci+1.333*ct))+sq((ct-1.333*ci)/(ct+1.333*ci)));
+ vec3 dir=refract(-v,n,1./1.333);
+ vec3 bottom=traceBottom(P,dir,drop.x);
+ vec4 pp=project(bottom);
+ vec2 uv=gl_FragCoord.xy/sz;
+ vec2 coord=clamp(.5+.5*pp.xy/pp.w,vec2(.001),vec2(.999));
+ vec3 original=texture(scene,uv).rgb;
+ vec3 substrate=texture(scene,coord).rgb;
+ float woven=smoothstep(.325,.35,length(bottom.xz));
+ float weave=fibres(bottom.xz);
+ // Shadows at grazing incidence and partial screen-space occlusion.
+ substrate=mix(substrate,original,.19+.12*(1.-ci));
+ substrate*=mix(1.,.58+.46*weave,woven);
+ float curve=(h1+h2+h3+h4-4.*drop.x)/(d.x*d.x);
+ float jacobian=drop.x*curve*.58;
+ float caustic=clamp(1./max(.34,1.+jacobian),.58,2.38);
+ vec3 transmission=substrate*exp(-vec3(.83,.27,.18)*distance(P,bottom))*caustic;
+ vec3 light=studio(s,.075);
+ light+=vec3(.63,.9,1.)*panel(s,normalize(vec3(-.9,.42,-.25)),.65,.013,.026)*7.5;
+ light+=vec3(.73,.92,1.)*panel(s,normalize(vec3(-.84,.56,-.21)),.81,.024,.018)*3.3;
+ light+=vec3(.72,.9,1.)*panel(s,normalize(vec3(-.35,.92,.09)),.51,.029,.025)*2.55;
+ light=light/(1.+.22*light)*(.47+.49*smoothstep(.0002,.006,drop.x));
+ float glint=pow(sat(dot(s,D1)),510.)*.48+pow(sat(dot(s,D2)),380.)*.31;
+ // The soft strip is focused on the moving wave crests.
+ float crestLight=panel(s,normalize(vec3(-.56,.78,-.39)),.78,.038,.037)
+               +.55*panel(s,normalize(vec3(.12,.95,-.26)),.84,.026,.022);
+ float pool=smoothstep(.003,.019,drop.x);
+ light+=ice*crestLight*pool*3.8;
+ vec3 c=mix(transmission,light,fr)+glint*ice;
+ c+=ice*(.019*pool*max(0.,caustic-1.));
+ float rim=1.-smoothstep(.00018,.00140,drop.y);
+ c+=ice*rim*(.016+.18*max(0.,dot(slope,vec2(.6,.8))));
+ c=mix(original*.74,c,smoothstep(.0,.00030,drop.y));
+ color=vec4(c,coc(P));
+}`);
+function surfaceMesh(n){
+ const a=new Float32Array((n+1)*(n+1)*2),idx=new Uint32Array(n*n*6);
+ let k=0;
+ for(let i=0;i<=n;i++)for(let j=0;j<=n;j++){
+   const v=i*(n+1)+j;
+   a[2*v]=(i/n-.5)*1.76;a[2*v+1]=(j/n-.5)*1.76;
+   if(i&&j){
+     idx[k++]=v-n-2;idx[k++]=v-n-1;idx[k++]=v;
+     idx[k++]=v-n-2;idx[k++]=v;idx[k++]=v-1;
+   }
+ }
+ const arr=vao(a,[2]);
+ gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,gl.createBuffer());
+ gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,idx,gl.STATIC_DRAW);
+ return ()=>{gl.bindVertexArray(arr);gl.drawElements(gl.TRIANGLES,idx.length,gl.UNSIGNED_INT,0)};
+}
+const drawPool=surfaceMesh(matchMedia('(pointer:coarse)').matches?396:708);
+const filmLayer=target(matchMedia('(pointer:coarse)').matches?960:1536,matchMedia('(pointer:coarse)').matches?960:1536,false);
+function parcel(list,p,age,contact){
+ const r=p.r,dx=p.x-p.pathX,dz=p.z-p.pathZ,dist=hypot(dx,dz);
+ const u=dist>.001?dx/dist:cos(p.phase),v=dist>.001?dz/dist:sin(p.phase);
+ const reach=min(3.5*r,dist);
+ const spread=.89+.27*contact+.21*(.5+.5*sin(1.32*p.phase));
+ const width=r*(2.85+.47*rndFixed(p.phase))*spread;
+ const length=width*(1.16+.26*sin(p.phase))+.81*reach;
+ const bulk=4*r*r*r/(length*width);
+ list.push(p.x-u*reach*.32,p.z-v*reach*.32,length,width,u,v,bulk*.91,p.phase,contact,age);
+ if(reach>.36*r){
+  list.push(p.x-u*reach*.92,p.z-v*reach*.92,reach*.83+1.4*r,width*.58,u,v,bulk*.34,p.phase+1.,.0,age);
+ }
+}
+function rndFixed(a){return .5+.5*cos(13.3*a)}
+
+// Resonant part: frequencies and phase speeds computed from the WAV and
+// finite-depth gravity/capillary dispersion. The score plays at normal speed.
+const spectrum={"modes":[[71.23012,17.00878,0.238786],[82.62043,20.71488,0.250723],[96.32892,25.47635,0.264473],[113.45908,31.85771,0.280786]],"drive":[[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.0],[0.0,0.0,0.0,0.00381],[0.0,0.0,0.0,0.02342],[0.0,0.0,0.0,0.05636],[0.0,0.0,0.00874,0.10152],[0.0,0.0,0.03273,0.15677],[0.0,0.01212,0.06998,0.21886],[0.00061,0.03525,0.11826,0.2839],[0.00976,0.06609,0.17437,0.34785],[0.02339,0.10167,0.23452,0.40677],[0.03993,0.13901,0.29456,0.45714],[0.05822,0.17526,0.35036,0.49614],[0.07739,0.2079,0.39822,0.52191],[0.09676,0.23515,0.43534,0.53368],[0.11584,0.25655,0.46048,0.53334],[0.1342,0.27384,0.47459,0.53055],[0.15159,0.29084,0.48158,0.52564],[0.16796,0.31161,0.48758,0.51899],[0.1831,0.33859,0.49756,0.51093],[0.19679,0.37188,0.51301,0.50176],[0.20907,0.40984,0.53278,0.49169],[0.22013,0.45006,0.55457,0.48094],[0.23018,0.49004,0.57598,0.46968],[0.23937,0.5276,0.59498,0.45799],[0.24777,0.56101,0.61,0.44597],[0.25534,0.58907,0.61989,0.43369],[0.26203,0.61095,0.62391,0.4211],[0.26772,0.62627,0.62342,0.40805],[0.27228,0.63497,0.62148,0.3954],[0.27565,0.63724,0.61795,0.38314],[0.27773,0.63647,0.61274,0.37126],[0.27855,0.63454,0.60584,0.35975],[0.27848,0.63158,0.59738,0.3486],[0.27819,0.62782,0.58768,0.33779],[0.27769,0.62358,0.57733,0.32732],[0.27703,0.6192,0.5671,0.31718],[0.27625,0.61502,0.55768,0.30734],[0.27541,0.61129,0.54949,0.29782],[0.27457,0.60819,0.5426,0.28858],[0.27378,0.60577,0.53697,0.27964],[0.2731,0.60402,0.53244,0.27097],[0.27253,0.60289,0.5288,0.26257],[0.27211,0.60227,0.52585,0.25443],[0.27183,0.60205,0.52341,0.24654],[0.27167,0.60234,0.52127,0.2389],[0.27162,0.60332,0.51927,0.23149],[0.2718,0.60438,0.51724,0.22432],[0.27226,0.60504,0.51506,0.21736],[0.27289,0.60502,0.51261,0.21062],[0.27356,0.60479,0.50982,0.2041],[0.27417,0.60432,0.50665,0.19777],[0.27467,0.60357,0.50308,0.19164],[0.27496,0.60255,0.49915,0.1857],[0.27502,0.6013,0.49491,0.17994],[0.27498,0.59985,0.49046,0.17436],[0.27488,0.59826,0.48591,0.16896],[0.27471,0.59659,0.4814,0.16372],[0.27447,0.59491,0.47703,0.15864],[0.27416,0.59328,0.47291,0.15373],[0.2738,0.59173,0.46911,0.14896],[0.27337,0.59031,0.46567,0.14434],[0.2729,0.58902,0.46259,0.13987],[0.27238,0.58788,0.45987,0.13553],[0.27184,0.58688,0.45746,0.13133],[0.27126,0.58599,0.45532,0.12726],[0.27068,0.5852,0.45339,0.12331],[0.27008,0.58448,0.45161,0.11949],[0.26949,0.58381,0.44994,0.11579],[0.26891,0.58315,0.44831,0.1122],[0.26834,0.5825,0.44668,0.10872],[0.2678,0.58183,0.44503,0.10535],[0.26729,0.58113,0.44332,0.10208],[0.26683,0.5804,0.44152,0.09892],[0.26641,0.57963,0.43965,0.09585],[0.26604,0.57883,0.4377,0.09288],[0.26573,0.578,0.43567,0.09],[0.26547,0.57715,0.43358,0.08721],[0.26526,0.57629,0.43145,0.08451],[0.2651,0.57543,0.42931,0.08189],[0.26498,0.57458,0.42717,0.07935],[0.26489,0.57376,0.42508,0.07689],[0.26483,0.57297,0.42304,0.07451],[0.26478,0.57222,0.4211,0.0722],[0.26473,0.57152,0.41924,0.06996],[0.26468,0.57085,0.4175,0.06779],[0.26461,0.57023,0.41588,0.06569],[0.26451,0.56965,0.41437,0.06365],[0.26438,0.5691,0.41298,0.06168],[0.2642,0.56858,0.41169,0.05977],[0.26398,0.56807,0.41051,0.05791],[0.26369,0.56756,0.40941,0.05612],[0.26335,0.56707,0.4084,0.05438],[0.26295,0.56656,0.40746,0.05269],[0.26252,0.56605,0.40658,0.05106],[0.26206,0.56549,0.40576,0.04948],[0.26162,0.56483,0.40499,0.04794],[0.26119,0.56398,0.40421,0.04646],[0.26074,0.56281,0.40334,0.04502],[0.26021,0.56113,0.40225,0.04362],[0.25944,0.55876,0.40074,0.04227],[0.25826,0.55549,0.39862,0.04096],[0.25649,0.55111,0.39568,0.03969],[0.25392,0.54548,0.39172,0.03846],[0.25041,0.53847,0.38658,0.03727],[0.24578,0.53003,0.38016,0.03611],[0.2399,0.52014,0.37239,0.03499],[0.23246,0.50885,0.36327,0.03391],[0.22526,0.49623,0.35262,0.03286],[0.21827,0.48229,0.34169,0.03184],[0.21151,0.46734,0.33109,0.03085],[0.20495,0.45285,0.32083,0.02989],[0.1986,0.43881,0.31089,0.02897],[0.19244,0.42521,0.30125,0.02807],[0.18648,0.41202,0.29191,0.0272],[0.18069,0.39925,0.28286,0.02636],[0.17509,0.38688,0.27409,0.02554],[0.16967,0.37488,0.26559,0.02475],[0.16441,0.36326,0.25736,0.02398],[0.15931,0.352,0.24938,0.02324],[0.15437,0.34109,0.24165,0.02252],[0.14958,0.33051,0.23416,0.02182],[0.14495,0.32027,0.2269,0.02114],[0.14045,0.31034,0.21987,0.02049],[0.1361,0.30072,0.21305,0.01985],[0.13188,0.2914,0.20645,0.01924],[0.12779,0.28236,0.20005,0.01864],[0.12383,0.27361,0.19385,0.01806],[0.11999,0.26513,0.18784,0.0175],[0.11627,0.25691,0.18201,0.01696],[0.11267,0.24895,0.17637,0.01643],[0.10918,0.24123,0.1709,0.01592],[0.10579,0.23375,0.16561,0.01543],[0.10251,0.2265,0.16047,0.01495],[0.09933,0.21948,0.1555,0.01449],[0.09625,0.21268,0.15068,0.01404],[0.09327,0.20609,0.14601,0.0136],[0.09038,0.1997,0.14148,0.01318],[0.08758,0.19351,0.13709,0.01277],[0.08486,0.18751,0.13284,0.01238],[0.08223,0.18169,0.12873,0.01199],[0.07968,0.17606,0.12474,0.01162],[0.07721,0.1706,0.12087,0.01126],[0.07482,0.16532,0.11712,0.01091],[0.0725,0.16019,0.11349,0.01057],[0.07025,0.15522,0.10997,0.01025],[0.06807,0.15041,0.10656,0.00993],[0.06596,0.14575,0.10326,0.00962],[0.06392,0.14123,0.10006,0.00932],[0.06194,0.13685,0.09696,0.00903],[0.06002,0.13261,0.09395,0.00875],[0.05816,0.1285,0.09104,0.00848],[0.05635,0.12452,0.08822,0.00822],[0.05461,0.12066,0.08548,0.00796],[0.05291,0.11692,0.08283,0.00772],[0.05127,0.11329,0.08026,0.00748],[0.04968,0.10978,0.07778,0.00725],[0.04814,0.10638,0.07537,0.00702],[0.04665,0.10308,0.07303,0.0068],[0.04521,0.09988,0.07076,0.00659],[0.0438,0.09679,0.06857,0.00639],[0.04245,0.09379,0.06645,0.00619],[0.04113,0.09088,0.06439,0.006],[0.03986,0.08806,0.06239,0.00581],[0.03862,0.08533,0.06046,0.00563],[0.03742,0.08269,0.05858,0.00546],[0.03626,0.08012,0.05677,0.00529],[0.03514,0.07764,0.05501,0.00513],[0.03405,0.07523,0.0533,0.00497],[0.03299,0.0729,0.05165,0.00481],[0.03197,0.07064,0.05005,0.00466],[0.03098,0.06845,0.0485,0.00452],[0.03002,0.06633,0.04699,0.00438],[0.02909,0.06427,0.04554,0.00424],[0.02819,0.06228,0.04412,0.00411],[0.02731,0.06035,0.04276,0.00398],[0.02647,0.05848,0.04143,0.00386],[0.02565,0.05667,0.04015,0.00374],[0.02485,0.05491,0.0389,0.00362],[0.02408,0.05321,0.0377,0.00351],[0.02333,0.05156,0.03653,0.0034],[0.02261,0.04996,0.03539,0.0033],[0.02191,0.04841,0.0343,0.0032],[0.02123,0.04691,0.03323,0.0031],[0.02057,0.04546,0.0322,0.003],[0.01993,0.04405,0.03121,0.00291],[0.01932,0.04268,0.03024,0.00282],[0.01872,0.04136,0.0293,0.00273],[0.01814,0.04008,0.02839,0.00265],[0.01758,0.03883,0.02751,0.00256],[0.01703,0.03763,0.02666,0.00248],[0.0165,0.03646,0.02583,0.00241],[0.01599,0.03533,0.02503,0.00233],[0.0155,0.03424,0.02426,0.00226],[0.01501,0.03318,0.0235,0.00219],[0.01455,0.03215,0.02278,0.00212],[0.0141,0.03115,0.02207,0.00206],[0.01366,0.03019,0.02139,0.00199],[0.01324,0.02925,0.02072,0.00193],[0.01283,0.02834,0.02008,0.00187],[0.01243,0.02746,0.01946,0.00181],[0.01204,0.02661,0.01885,0.00958],[0.01167,0.02579,0.01827,0.02914],[0.01131,0.02499,0.0177,0.05834],[0.01096,0.02421,0.01715,0.0958],[0.01062,0.02346,0.02737,0.13965],[0.01029,0.02319,0.051,0.18739],[0.00997,0.03543,0.0866,0.23619],[0.00966,0.05696,0.13239,0.28311],[0.00936,0.08574,0.18609,0.32536],[0.00907,0.12011,0.24489,0.36045],[0.00903,0.15848,0.3057,0.38649],[0.01283,0.19924,0.36534,0.40225],[0.01932,0.24077,0.42077,0.40742],[0.02791,0.28142,0.46928,0.40641],[0.03802,0.31963,0.50863,0.40349],[0.04919,0.35384,0.53733,0.39885],[0.06102,0.38259,0.55463,0.39274],[0.07313,0.40468,0.56047,0.38539],[0.08507,0.41932,0.55934,0.37697],[0.09637,0.4262,0.55585,0.3676],[0.10661,0.42607,0.54993,0.35736],[0.11553,0.42454,0.54162,0.34628],[0.12305,0.42184,0.53117,0.33554],[0.12928,0.41846,0.51929,0.32514],[0.13441,0.41504,0.5075,0.31506],[0.13874,0.41217,0.49715,0.3053],[0.14258,0.41023,0.48869,0.29583],[0.14615,0.40934,0.48201,0.28666],[0.14963,0.40996,0.47686,0.27777],[0.15308,0.41462,0.47293,0.26916],[0.15652,0.42201,0.46991,0.26082],[0.15995,0.4309,0.46755,0.25273],[0.16326,0.44026,0.46557,0.2449],[0.16638,0.44923,0.46377,0.23731],[0.16925,0.45711,0.46194,0.22995],[0.17175,0.46343,0.45993,0.22282],[0.17382,0.46784,0.45758,0.21591],[0.17547,0.47015,0.45479,0.20922],[0.17666,0.47034,0.45147,0.20274],[0.17746,0.46994,0.44757,0.19645],[0.17791,0.4691,0.44306,0.19036],[0.17807,0.46785,0.43796,0.18446],[0.17806,0.46622,0.43235,0.17874],[0.17802,0.46431,0.42634,0.1732],[0.17794,0.4622,0.4201,0.16783],[0.17786,0.46,0.41382,0.16263],[0.17778,0.45782,0.40769,0.15759],[0.17772,0.45575,0.4019,0.1527],[0.17769,0.45382,0.39658,0.14797],[0.1777,0.45203,0.39177,0.14338],[0.17782,0.45033,0.38744,0.13894],[0.17781,0.44859,0.3835,0.13463],[0.17771,0.44665,0.37975,0.13046],[0.17739,0.44432,0.37599,0.12641],[0.1767,0.4414,0.37197,0.12249],[0.17549,0.43768,0.36748,0.1187],[0.17358,0.43298,0.3623,0.11502],[0.1708,0.42718,0.35627,0.11145],[0.16693,0.42016,0.34925,0.108],[0.16176,0.41187,0.34118,0.10465],[0.15674,0.40227,0.33193,0.1014],[0.15188,0.39127,0.32164,0.09826],[0.14717,0.37914,0.31167,0.09521],[0.14261,0.36738,0.30201,0.09226],[0.13819,0.35599,0.29265,0.0894],[0.13391,0.34496,0.28357,0.08663],[0.12976,0.33426,0.27478,0.08395],[0.12573,0.3239,0.26626,0.08134],[0.12184,0.31386,0.25801,0.07882],[0.11806,0.30413,0.25001,0.07638],[0.1144,0.2947,0.24226,0.07401],[0.11085,0.28557,0.23475,0.07172],[0.10742,0.27672,0.22747,0.06949],[0.10409,0.26814,0.22042,0.06734],[0.10086,0.25982,0.21359,0.06525],[0.09773,0.25177,0.20697,0.06323],[0.0947,0.24397,0.20055,0.06127],[0.09177,0.2364,0.19433,0.05937],[0.08892,0.22907,0.18831,0.05753],[0.08617,0.22197,0.18247,0.05574],[0.08349,0.21509,0.17682,0.05402],[0.08091,0.20842,0.17133,0.05234],[0.0784,0.20196,0.16602,0.05072],[0.07597,0.1957,0.16088,0.04915],[0.07361,0.18964,0.15589,0.04762],[0.07133,0.18376,0.15106,0.04615],[0.06912,0.17806,0.14637,0.04472],[0.06698,0.17254,0.14184,0.04333],[0.0649,0.16719,0.13744,0.04199],[0.06289,0.16201,0.13318,0.04758],[0.06094,0.15699,0.12905,0.0694],[0.05905,0.15212,0.12505,0.10651],[0.05722,0.1474,0.12487,0.15793],[0.05545,0.14283,0.14114,0.2213],[0.05373,0.14177,0.17345,0.29289],[0.05269,0.15038,0.21954,0.36818],[0.05586,0.16974,0.27593,0.44242],[0.0646,0.19637,0.33832,0.51103],[0.07746,0.22673,0.40197,0.56987],[0.09331,0.25736,0.46213,0.61566],[0.11131,0.28516,0.51455,0.64625],[0.13073,0.30792,0.55604,0.66083],[0.15096,0.32516,0.5852,0.66069],[0.1713,0.33918,0.60302,0.65778],[0.19122,0.35487,0.61343,0.65249],[0.21041,0.37693,0.62247,0.64519],[0.22836,0.40766,0.63502,0.63625],[0.24463,0.44664,0.65273,0.62594],[0.25914,0.49154,0.67456,0.61448],[0.27209,0.53928,0.69819,0.60212],[0.28378,0.58685,0.72109,0.58907],[0.29449,0.63164,0.74114,0.57548],[0.30445,0.67165,0.75664,0.56152],[0.31371,0.70549,0.76637,0.54733],[0.32228,0.73228,0.76956,0.53296],[0.33007,0.75157,0.76874,0.51838],[0.3369,0.76329,0.76625,0.50362],[0.34265,0.76764,0.76194,0.48857],[0.34712,0.76711,0.75568,0.47342],[0.35024,0.76528,0.74744,0.45875],[0.35202,0.76227,0.73739,0.44452],[0.35255,0.75836,0.72589,0.43074],[0.35244,0.75392,0.71367,0.41739],[0.35217,0.74938,0.70167,0.40445],[0.35178,0.74514,0.69073,0.39191],[0.35133,0.74148,0.68133,0.37977],[0.35089,0.73861,0.67355,0.36799],[0.3505,0.73658,0.66731,0.35658],[0.3502,0.73537,0.66239,0.34553],[0.35001,0.73488,0.65855,0.33482],[0.34993,0.73537,0.65551,0.32444],[0.35021,0.73789,0.65305,0.31438],[0.35099,0.74153,0.65092,0.30464],[0.35219,0.74549,0.64891,0.29519],[0.35372,0.74911,0.64685,0.28604],[0.35544,0.75193,0.64458,0.27717],[0.35729,0.75359,0.64198,0.26858],[0.35914,0.75388,0.63897,0.26026],[0.3609,0.75363,0.63549,0.25219],[0.36249,0.75306,0.63153,0.24437],[0.36378,0.75217,0.62713,0.23679],[0.36468,0.75097,0.62234,0.22945],[0.36516,0.74953,0.61728,0.22234],[0.36516,0.7479,0.61207,0.21545],[0.36505,0.74616,0.60689,0.20877],[0.36485,0.74439,0.60188,0.2023],[0.36456,0.74267,0.59717,0.19603],[0.3642,0.74106,0.59286,0.18995],[0.36377,0.73961,0.58899,0.18406],[0.36328,0.73833,0.58557,0.17836],[0.36277,0.73724,0.5826,0.17283],[0.36222,0.73633,0.58001,0.16747],[0.36165,0.73557,0.57774,0.16228],[0.36107,0.73493,0.57574,0.15725],[0.36048,0.73439,0.57392,0.15237],[0.3599,0.73391,0.57222,0.14765],[0.35935,0.73346,0.57059,0.14307],[0.35882,0.73302,0.56895,0.13864],[0.35834,0.73256,0.56728,0.13434],[0.3579,0.73208,0.56554,0.13017],[0.35752,0.73156,0.5637,0.12614],[0.35721,0.73099,0.56176,0.12223],[0.35696,0.73039,0.55971,0.11844],[0.35678,0.72974,0.55756,0.11477],[0.35667,0.72907,0.55535,0.11121],[0.3566,0.72839,0.55307,0.10776],[0.35659,0.7277,0.55078,0.10442],[0.35676,0.72703,0.5485,0.10118],[0.35705,0.72638,0.54626,0.09805],[0.35746,0.72577,0.5441,0.09501],[0.35786,0.7252,0.54204,0.09206],[0.35823,0.72469,0.5401,0.08921],[0.35855,0.72422,0.5383,0.08644],[0.3587,0.72381,0.53663,0.08376],[0.3587,0.72343,0.5351,0.08117],[0.35866,0.7231,0.5337,0.07865],[0.35856,0.72279,0.53243,0.07621],[0.3584,0.7225,0.53128,0.07385],[0.35819,0.72222,0.53023,0.07156],[0.35792,0.72193,0.52929,0.06934],[0.35763,0.72158,0.52845,0.06719],[0.35731,0.72112,0.52768,0.06511],[0.35697,0.7204,0.52694,0.06309],[0.35659,0.71926,0.52611,0.06114],[0.35605,0.71749,0.52502,0.05924],[0.3552,0.71483,0.52342,0.0574],[0.35385,0.71103,0.52108,0.05562],[0.35177,0.70587,0.5177,0.0539],[0.34874,0.69914,0.51306,0.05223],[0.34459,0.69073,0.50698,0.05061],[0.33918,0.68056,0.49935,0.04904],[0.33244,0.66864,0.49017,0.04752],[0.32432,0.65507,0.47952,0.04605],[0.31453,0.63998,0.4675,0.04462],[0.30478,0.62348,0.45421,0.04324],[0.29533,0.60561,0.44013,0.0419],[0.28618,0.58684,0.42648,0.0406],[0.2773,0.56865,0.41326,0.04041],[0.26871,0.55102,0.40045,0.05503],[0.26038,0.53394,0.38804,0.08231],[0.25231,0.51739,0.37601,0.12106],[0.24448,0.50135,0.36686,0.16987],[0.23691,0.48581,0.36096,0.22649],[0.22956,0.47303,0.35876,0.28774],[0.22245,0.46353,0.36668,0.34998],[0.21555,0.45703,0.39168,0.40941],[0.20961,0.45335,0.4305,0.46243],[0.20464,0.45228,0.47926,0.50591],[0.20045,0.45828,0.53372,0.53747],[0.197,0.47317,0.58962,0.55568],[0.19433,0.49423,0.64291,0.56028],[0.19245,0.51886,0.68995,0.55859],[0.19135,0.5446,0.72778,0.5545],[0.191,0.56903,0.75436,0.54832],[0.19257,0.5899,0.76856,0.54043],[0.19679,0.60525,0.77008,0.53113],[0.20278,0.61365,0.76775,0.5207],[0.20964,0.61426,0.7626,0.50935],[0.21658,0.61272,0.75454,0.49727],[0.22298,0.6095,0.74361,0.48463],[0.22851,0.60489,0.73013,0.47152],[0.2331,0.59949,0.71502,0.45805],[0.23687,0.59414,0.70009,0.44416],[0.24006,0.58959,0.68695,0.43039],[0.24299,0.58634,0.67614,0.41705],[0.24588,0.58453,0.66758,0.40412],[0.24892,0.58409,0.66094,0.39159],[0.25215,0.58752,0.65583,0.37945],[0.25556,0.59489,0.65187,0.36769],[0.25908,0.6045,0.64873,0.35629],[0.26252,0.61494,0.64607,0.34524],[0.2657,0.62504,0.64361,0.33454],[0.26854,0.63391,0.64111,0.32417],[0.27092,0.64095,0.63835,0.31412],[0.27286,0.64574,0.63516,0.30438],[0.27446,0.6481,0.63143,0.29495],[0.27581,0.64808,0.62704,0.2858],[0.27704,0.64756,0.62196,0.27694],[0.27814,0.64653,0.61616,0.26836],[0.27912,0.64503,0.60966,0.26004],[0.27997,0.64311,0.60256,0.25198],[0.28061,0.64086,0.59499,0.24417],[0.28106,0.63839,0.58715,0.2366],[0.28142,0.63583,0.5793,0.22926],[0.28171,0.63331,0.57167,0.22216],[0.28203,0.63092,0.56449,0.21527],[0.28244,0.62873,0.55791,0.2086],[0.28297,0.62674,0.55198,0.20213],[0.28359,0.62485,0.54665,0.19586],[0.28406,0.62294,0.54179,0.18979],[0.28405,0.62078,0.53718,0.18391],[0.28379,0.61812,0.53257,0.17821],[0.28311,0.61471,0.52765,0.17268],[0.28181,0.6103,0.52215,0.16733],[0.27969,0.60465,0.51582,0.16214],[0.27656,0.5976,0.50845,0.15712],[0.27228,0.58903,0.49992,0.15225],[0.2667,0.57891,0.4902,0.14753],[0.25965,0.56725,0.47926,0.14295],[0.2516,0.55411,0.46716,0.13852],[0.2438,0.53955,0.45381,0.13423],[0.23624,0.52341,0.43975,0.13007],[0.22892,0.50719,0.42611,0.12603],[0.22182,0.49147,0.4129,0.12213],[0.21495,0.47623,0.4001,0.11834],[0.20828,0.46147,0.3877,0.11467],[0.20183,0.44716,0.37568,0.11112],[0.19557,0.4333,0.36404,0.10767],[0.18951,0.41987,0.35275,0.10434],[0.18363,0.40685,0.34182,0.1011],[0.17794,0.39424,0.33122,0.09797],[0.17242,0.38202,0.32095,0.09493],[0.16708,0.37017,0.311,0.09199],[0.1619,0.3587,0.30136,0.08914],[0.15688,0.34758,0.29202,0.08637],[0.15202,0.3368,0.28297,0.08369],[0.14731,0.32636,0.27419,0.0811],[0.14274,0.31625,0.26569,0.07859],[0.13831,0.30644,0.25746,0.07615],[0.13403,0.29694,0.24948,0.07379],[0.12987,0.28774,0.24174,0.0715],[0.12585,0.27882,0.23425,0.06929],[0.12194,0.27017,0.22699,0.06714],[0.11816,0.2618,0.21995,0.06506],[0.1145,0.25368,0.21313,0.06304],[0.11095,0.24582,0.20652,0.06109],[0.10751,0.2382,0.20012,0.05919],[0.10418,0.23081,0.19392,0.05736],[0.10095,0.22366,0.18791,0.05558],[0.09782,0.21673,0.18208,0.05386],[0.09479,0.21001,0.17644,0.05219],[0.09185,0.2035,0.17097,0.05057],[0.089,0.19719,0.16567,0.049],[0.08624,0.19108,0.16053,0.04748],[0.08357,0.18515,0.15556,0.04601],[0.08098,0.17941,0.15073,0.04458],[0.07847,0.17385,0.14606,0.0432],[0.07604,0.16846,0.14153,0.04186],[0.07368,0.16324,0.13715,0.04056],[0.07139,0.15818,0.13289,0.03931],[0.06918,0.15328,0.12877,0.03809],[0.06704,0.14852,0.12478,0.03691],[0.06496,0.14392,0.12091,0.03576],[0.06294,0.13946,0.11717,0.03465],[0.06099,0.13513,0.11353,0.03358],[0.0591,0.13095,0.11001,0.03254],[0.05727,0.12689,0.1066,0.03153],[0.0555,0.12295,0.1033,0.03055],[0.05377,0.11914,0.1001,0.02961],[0.05211,0.11545,0.09699,0.02869],[0.05049,0.11187,0.09399,0.0278],[0.04893,0.1084,0.09107,0.02694],[0.04741,0.10504,0.08825,0.0261],[0.04594,0.10178,0.08551,0.02529],[0.04452,0.09863,0.08286,0.02451],[0.04314,0.09557,0.08029,0.02375],[0.0418,0.09261,0.07781,0.02301],[0.0405,0.08974,0.07539,0.0223],[0.03925,0.08696,0.07306,0.02161],[0.03803,0.08426,0.07079,0.02094],[0.03685,0.08165,0.0686,0.02029],[0.03571,0.07912,0.06647,0.01966],[0.0346,0.07666,0.06441,0.01905],[0.03353,0.07429,0.06241,0.01868],[0.03249,0.07199,0.06048,0.03424],[0.03148,0.06975,0.0586,0.06349],[0.03051,0.06759,0.05845,0.1052],[0.02956,0.0655,0.07407,0.15719],[0.02865,0.06726,0.10383,0.21622],[0.02777,0.08152,0.14532,0.27841],[0.03263,0.10464,0.19529,0.33979],[0.04251,0.13349,0.2499,0.39645],[0.05574,0.16498,0.30499,0.44493],[0.07107,0.19617,0.35642,0.48243],[0.08756,0.22447,0.40048,0.50709],[0.10449,0.24802,0.43438,0.51814],[0.12132,0.26626,0.4568,0.51772],[0.13758,0.28077,0.4686,0.51489],[0.15306,0.29514,0.47356,0.50998],[0.16768,0.31333,0.47773,0.50337],[0.18125,0.33773,0.48605,0.4954],[0.19357,0.36851,0.49998,0.48633],[0.20467,0.40408,0.51839,0.4764],[0.21478,0.44206,0.539,0.4658],[0.22406,0.48005,0.55942,0.45471],[0.23264,0.51587,0.57764,0.44322],[0.24056,0.54781,0.59209,0.43138],[0.24773,0.57466,0.60162,0.41929],[0.25408,0.59558,0.60548,0.40684],[0.25944,0.61017,0.605,0.39423],[0.26368,0.61833,0.6031,0.38201],[0.26673,0.62025,0.59965,0.37016],[0.26849,0.61944,0.59456,0.35869],[0.269,0.61749,0.58782,0.34757],[0.26886,0.61453,0.57954,0.33679],[0.26851,0.6108,0.57005,0.32635],[0.26796,0.6066,0.55993,0.31624],[0.26727,0.6023,0.54995,0.30643],[0.2665,0.59822,0.5408,0.29693],[0.26571,0.5946,0.53288,0.28773],[0.26496,0.59155,0.52628,0.27881],[0.26429,0.58907,0.5209,0.27017],[0.26374,0.58705,0.51653,0.26179],[0.26327,0.58527,0.51285,0.25368],[0.26279,0.58348,0.50955,0.24581],[0.26216,0.58136,0.50627,0.23819],[0.2612,0.57861,0.50268,0.23081],[0.2597,0.57494,0.49847,0.22365],[0.25745,0.57009,0.4934,0.21672],[0.25426,0.56388,0.48726,0.21],[0.24995,0.55616,0.47996,0.20349],[0.24437,0.54688,0.47144,0.19718],[0.23714,0.53605,0.46171,0.19107],[0.22979,0.52371,0.4508,0.18515],[0.22266,0.50988,0.43866,0.17941],[0.21576,0.49418,0.42506,0.17385],[0.20907,0.47886,0.41189,0.16846],[0.20259,0.46401,0.39912,0.16553],[0.19631,0.44963,0.38675,0.16964],[0.19022,0.43569,0.37628,0.19147],[0.18433,0.42218,0.36914,0.22884],[0.17861,0.40909,0.36523,0.27882],[0.17308,0.39839,0.36432,0.3378],[0.16947,0.38915,0.37268,0.40166],[0.16809,0.38068,0.39151,0.46611],[0.17201,0.37309,0.41875,0.52697],[0.18553,0.36738,0.45236,0.58043],[0.20663,0.36445,0.49004,0.62335],[0.23296,0.36442,0.52918,0.65345],[0.26209,0.37542,0.56717,0.66936],[0.29202,0.39219,0.60159,0.67092],[0.32122,0.40959,0.63052,0.66844],[0.34885,0.42353,0.65281,0.66331],[0.37466,0.43216,0.66808,0.65589],[0.39912,0.43672,0.6766,0.64681],[0.42277,0.44139,0.6791,0.63688],[0.44562,0.45049,0.67855,0.62675],[0.46744,0.46495,0.67706,0.61673],[0.48791,0.48203,0.67467,0.60685],[0.50673,0.49707,0.67139,0.59704],[0.5236,0.50549,0.66725,0.5873],[0.53824,0.50533,0.66229,0.57772],[0.55067,0.50347,0.65659,0.56847],[0.56128,0.50096,0.65025,0.55958],[0.57081,0.49923,0.64337,0.55099],[0.57989,0.49892,0.63597,0.54257],[0.58876,0.5025,0.62802,0.5342],[0.59726,0.50671,0.61948,0.52582],[0.60482,0.50733,0.61028,0.51754],[0.61097,0.50615,0.60045,0.5095],[0.61552,0.50357,0.59005,0.50176],[0.61872,0.50024,0.57921,0.49426],[0.6211,0.49726,0.56806,0.48697],[0.62319,0.49532,0.55677,0.47983],[0.62543,0.49432,0.54547,0.47286],[0.62775,0.49379,0.5342,0.46615],[0.62992,0.4931,0.5229,0.45978],[0.63163,0.49172,0.51146,0.45375],[0.63274,0.48946,0.4998,0.44801],[0.63328,0.4866,0.4879,0.44256],[0.63348,0.4837,0.47592,0.43738],[0.63372,0.48124,0.4641,0.43244],[0.63414,0.4794,0.45254,0.42774],[0.63478,0.478,0.44118,0.42325],[0.6355,0.47666,0.42994,0.41894],[0.63609,0.47502,0.41865,0.41478],[0.63639,0.47292,0.40714,0.41083],[0.63638,0.47043,0.39539,0.40708],[0.63632,0.46782,0.38353,0.40348],[0.63623,0.46544,0.37164,0.40002],[0.63615,0.46348,0.36012,0.39669],[0.6361,0.46187,0.34896,0.39343],[0.63606,0.46042,0.33814,0.39027],[0.63604,0.45895,0.32766,0.38724],[0.63599,0.45733,0.3175,0.38431],[0.63592,0.45553,0.30766,0.38145],[0.63583,0.45375,0.29812,0.37867],[0.63573,0.45215,0.28888,0.37597],[0.63564,0.45082,0.27992,0.37332],[0.63558,0.44976,0.27124,0.37075],[0.63554,0.4489,0.26284,0.36826],[0.6355,0.44808,0.25469,0.36584],[0.63546,0.44717,0.24679,0.36346],[0.6354,0.44617,0.23914,0.36117],[0.6353,0.44511,0.23173,0.35898],[0.6352,0.44404,0.22454,0.35685],[0.63508,0.44305,0.21758,0.35481],[0.63496,0.44217,0.21084,0.35287],[0.63482,0.44135,0.2043,0.351],[0.63469,0.4405,0.19797,0.3492],[0.63453,0.43958,0.19183,0.34751],[0.63436,0.43854,0.18589,0.34593],[0.63416,0.43738,0.18012,0.34441],[0.63395,0.43616,0.17454,0.34298],[0.63372,0.43496,0.16913,0.34165],[0.63349,0.43378,0.16389,0.34037],[0.63327,0.43264,0.1588,0.33914],[0.63304,0.43153,0.15388,0.33798],[0.63282,0.43043,0.14911,0.33687],[0.6326,0.4293,0.14449,0.33577],[0.63238,0.42817,0.14001,0.3347],[0.63216,0.42709,0.13567,0.33367],[0.63194,0.42607,0.13146,0.33264],[0.63173,0.42514,0.12739,0.3316],[0.63153,0.42434,0.12344,0.33057],[0.63132,0.42364,0.11961,0.32953],[0.63112,0.42299,0.1159,0.32844],[0.63089,0.42238,0.11231,0.32732],[0.63066,0.42182,0.10883,0.32619],[0.6304,0.4213,0.10546,0.32499],[0.63009,0.42085,0.10219,0.32371],[0.62968,0.4205,0.09902,0.32234],[0.62908,0.42023,0.09595,0.32082],[0.62816,0.41995,0.09298,0.31908],[0.62672,0.41954,0.09009,0.31706],[0.62457,0.41879,0.0873,0.31467],[0.62149,0.41746,0.08461,0.31177],[0.61727,0.41532,0.08218,0.30823],[0.61173,0.41214,0.07963,0.30394],[0.60474,0.40774,0.07716,0.29876],[0.59622,0.40195,0.07477,0.29255],[0.58614,0.39477,0.07245,0.28517],[0.57457,0.38619,0.07021,0.27633],[0.56158,0.37618,0.06803,0.26776],[0.54727,0.36451,0.06592,0.25946],[0.53166,0.35322,0.06388,0.25142],[0.51518,0.34227,0.0619,0.24362],[0.49921,0.33166,0.05998,0.23607],[0.48373,0.32137,0.05812,0.22875],[0.46874,0.31141,0.05632,0.22166],[0.45421,0.30176,0.05457,0.21479],[0.44013,0.2924,0.05288,0.20813],[0.42648,0.28334,0.05124,0.20168],[0.41326,0.27456,0.04965,0.19543],[0.40045,0.26604,0.04811,0.18937],[0.38804,0.2578,0.04662,0.1835],[0.37601,0.2498,0.04518,0.17781],[0.36435,0.24206,0.04378,0.1723],[0.35306,0.23456,0.04242,0.16696],[0.34211,0.22729,0.0411,0.16178],[0.33151,0.22024,0.03983,0.15677],[0.32123,0.21341,0.03859,0.15191],[0.31127,0.2068,0.0374,0.1472],[0.30162,0.20039,0.03624,0.14299],[0.29227,0.19417,0.03512,0.14257],[0.28321,0.18815,0.03403,0.15667],[0.27443,0.18232,0.03693,0.18542],[0.26592,0.17667,0.05523,0.22631],[0.25768,0.17357,0.0863,0.27579],[0.25057,0.1731,0.12739,0.32974],[0.2456,0.18008,0.17522,0.38389],[0.24249,0.19225,0.22633,0.43415],[0.24113,0.20593,0.27751,0.47701],[0.24282,0.21859,0.32615,0.50974],[0.25196,0.22995,0.37039,0.53067],[0.267,0.24261,0.40913,0.53922],[0.28624,0.26012,0.44202,0.53857],[0.30786,0.284,0.46919,0.53579],[0.3303,0.31269,0.49106,0.53121],[0.35211,0.34278,0.50801,0.5252],[0.37209,0.37028,0.52008,0.5181],[0.38971,0.39127,0.52695,0.51018],[0.40502,0.40289,0.52832,0.50177],[0.41834,0.40471,0.52747,0.4932],[0.42999,0.40377,0.52554,0.48472],[0.44044,0.40282,0.52268,0.47638],[0.45008,0.40326,0.51904,0.46813],[0.45917,0.40884,0.51477,0.45988],[0.46774,0.41599,0.5099,0.4516],[0.47543,0.42049,0.50443,0.44342],[0.48183,0.4202,0.49834,0.4355],[0.48667,0.41838,0.49162,0.42788],[0.49012,0.41536,0.48436,0.42052],[0.49263,0.41224,0.47667,0.41336],[0.49483,0.41001,0.46869,0.40636],[0.49723,0.40888,0.46057,0.39957],[0.49989,0.40845,0.45237,0.39304],[0.50256,0.4081,0.44403,0.38682],[0.50486,0.40721,0.43544,0.38086],[0.50644,0.40539,0.42651,0.3751],[0.50711,0.40275,0.41724,0.36953],[0.50704,0.39981,0.40781,0.36415],[0.50675,0.39722,0.39857,0.35893],[0.50615,0.39529,0.3898,0.35376],[0.50511,0.3939,0.38156,0.34854],[0.50347,0.3926,0.37375,0.3431],[0.50099,0.39084,0.36618,0.33731],[0.49744,0.38807,0.35858,0.33108],[0.49264,0.38386,0.35061,0.32428],[0.48645,0.37791,0.34198,0.31673],[0.47881,0.37017,0.33227,0.30814],[0.46974,0.3609,0.32197,0.29859],[0.45937,0.35051,0.31199,0.28933],[0.44778,0.33964,0.30232,0.28037],[0.43497,0.32911,0.29295,0.27167],[0.42149,0.31891,0.28387,0.26325],[0.40842,0.30902,0.27507,0.25509],[0.39576,0.29944,0.26654,0.24889],[0.38349,0.29016,0.25828,0.24619],[0.3716,0.28117,0.25027,0.24995],[0.36008,0.27245,0.24401,0.27018],[0.34892,0.264,0.24048,0.30487],[0.3381,0.25608,0.24024,0.35104],[0.32762,0.25153,0.25646,0.4049],[0.31747,0.24955,0.28897,0.46221],[0.30762,0.2509,0.33558,0.51866],[0.29809,0.26145,0.3933,0.57026],[0.28885,0.27889,0.45868,0.61361],[0.27989,0.30122,0.52805,0.64622],[0.27122,0.32678,0.59781,0.66677],[0.26281,0.3542,0.66474,0.67532],[0.25466,0.38237,0.72621,0.6749],[0.24677,0.41044,0.78037,0.67268],[0.23912,0.43752,0.8263,0.66901],[0.2317,0.46271,0.8639,0.66426],[0.22452,0.48521,0.8936,0.6587],[0.21756,0.50439,0.91608,0.65258],[0.21082,0.51984,0.93207,0.64604],[0.20428,0.53138,0.94225,0.63921],[0.19795,0.53896,0.94721,0.63217],[0.19181,0.5427,0.94749,0.62498],[0.18587,0.54275,0.94665,0.61766],[0.1801,0.54201,0.94488,0.61024],[0.17452,0.54046,0.94219,0.60274],[0.16911,0.53806,0.93857,0.59516],[0.16387,0.53477,0.93402,0.58751],[0.15879,0.53058,0.92856,0.5798],[0.15387,0.52552,0.92225,0.57203],[0.1491,0.51962,0.91513,0.56423],[0.14447,0.51295,0.90732,0.5564],[0.14,0.50563,0.89894,0.54858],[0.13566,0.4978,0.89011,0.54078],[0.13145,0.48966,0.88102,0.53303],[0.12738,0.48143,0.87183,0.52535],[0.12343,0.47335,0.86272,0.51777],[0.1196,0.46563,0.85384,0.51032],[0.11589,0.45844,0.84532,0.50303],[0.1123,0.45188,0.83729,0.49592],[0.10882,0.446,0.82979,0.48902],[0.10545,0.44083,0.82288,0.48235],[0.10218,0.43632,0.81655,0.47589],[0.09901,0.43244,0.8108,0.46966],[0.09594,0.4291,0.80559,0.46365],[0.09297,0.42624,0.80088,0.45786],[0.09008,0.42381,0.79664,0.45228],[0.08729,0.42174,0.7928,0.44694],[0.08459,0.41999,0.78929,0.44185],[0.08196,0.41852,0.78601,0.43703],[0.07942,0.41723,0.78281,0.4325],[0.07696,0.41601,0.77948,0.42819],[0.07457,0.41467,0.77578,0.42401],[0.07226,0.41302,0.77144,0.41979],[0.07002,0.41083,0.76617,0.4153],[0.06785,0.40786,0.75971,0.41032],[0.06575,0.40392,0.75184,0.40463],[0.06371,0.39886,0.74241,0.398],[0.06174,0.39259,0.73135,0.3903],[0.05982,0.38507,0.71866,0.3814],[0.05797,0.37634,0.70441,0.37123],[0.05617,0.36642,0.68877,0.35972],[0.05443,0.35506,0.67189,0.34857],[0.05274,0.34406,0.65392,0.33777],[0.05111,0.33339,0.6349,0.3273],[0.04952,0.32305,0.61522,0.31715],[0.04799,0.31304,0.59615,0.30732],[0.0465,0.30334,0.57767,0.29779],[0.04506,0.29393,0.55976,0.28856],[0.04366,0.28482,0.54241,0.27961],[0.04231,0.27599,0.52559,0.27095],[0.041,0.26744,0.5093,0.26255],[0.03973,0.25914,0.49351,0.25441],[0.03849,0.25111,0.47821,0.24652],[0.0373,0.24333,0.46339,0.23888],[0.03614,0.23578,0.44902,0.23147],[0.03502,0.22847,0.4351,0.2243],[0.03394,0.22139,0.42161,0.21735],[0.03289,0.21453,0.40854,0.21061],[0.03187,0.20788,0.39588,0.20408],[0.03088,0.20143,0.38361,0.19775],[0.02992,0.19519,0.37171,0.19162],[0.02899,0.18914,0.36019,0.18568],[0.02809,0.18328,0.34903,0.17993],[0.02722,0.17759,0.33821,0.17435],[0.02638,0.17209,0.32772,0.16894],[0.02556,0.16675,0.31756,0.16371],[0.02477,0.16158,0.30772,0.15863],[0.024,0.15658,0.29818,0.15371],[0.02326,0.15172,0.28893,0.14895],[0.02254,0.14702,0.27998,0.14433],[0.02184,0.14246,0.2713,0.13986],[0.02116,0.13804,0.26289,0.13552],[0.02051,0.13376,0.25474,0.13132],[0.01987,0.12962,0.24684,0.12725],[0.01925,0.1256,0.23919,0.1233],[0.01866,0.12171,0.23177,0.11948],[0.01808,0.11793,0.22459,0.11578],[0.01752,0.11428,0.21763,0.11219],[0.01697,0.11073,0.21088,0.10871],[0.01645,0.1073,0.20434,0.10534],[0.01594,0.10398,0.19801,0.10208],[0.01544,0.10075,0.19187,0.09891],[0.01497,0.09763,0.18592,0.09584],[0.0145,0.0946,0.18016,0.09287],[0.01405,0.09167,0.17457,0.08999],[0.01362,0.08883,0.16916,0.0872],[0.01319,0.08607,0.16392,0.08707],[0.01279,0.08341,0.15884,0.10282],[0.01239,0.08082,0.15391,0.13351],[0.01201,0.07832,0.15119,0.17821],[0.01163,0.07589,0.15296,0.23536],[0.01127,0.07393,0.17105,0.30221],[0.01092,0.08032,0.20526,0.375],[0.01058,0.09791,0.25437,0.44942],[0.01026,0.12403,0.31628,0.52102],[0.00994,0.15652,0.38805,0.58567],[0.00963,0.19345,0.46625,0.63987],[0.00933,0.23315,0.5472,0.68108],[0.00904,0.27423,0.6273,0.70802],[0.00876,0.31549,0.70335,0.72095],[0.00849,0.35597,0.77275,0.72167],[0.00823,0.39496,0.83374,0.71981],[0.00797,0.43171,0.88551,0.71637],[0.00773,0.46547,0.92813,0.71174],[0.00749,0.49559,0.96218,0.70626],[0.00725,0.5216,0.98849,0.70017],[0.00703,0.54319,1.00788,0.69367],[0.00681,0.56023,1.0211,0.68688],[0.0066,0.57271,1.0288,0.6799],[0.0064,0.58071,1.03152,0.67279],[0.0062,0.58438,1.03112,0.66557],[0.006,0.58427,1.0298,0.65827],[0.00582,0.5833,1.02751,0.6509],[0.00564,0.58142,1.02424,0.64345],[0.00546,0.57859,1.01999,0.63594],[0.00529,0.57479,1.01477,0.62835],[0.00513,0.57004,1.00863,0.62071],[0.00497,0.56436,1.00162,0.61301],[0.00482,0.55785,0.99384,0.60528],[0.00467,0.55061,0.98543,0.59754],[0.00452,0.54281,0.97653,0.5898],[0.00438,0.53468,0.96733,0.5821],[0.00425,0.52644,0.95802,0.57446],[0.00412,0.51837,0.94879,0.56692],[0.00399,0.51068,0.9398,0.55952],[0.00386,0.50356,0.93121,0.55227],[0.00374,0.4971,0.92311,0.5452],[0.00363,0.49136,0.91558,0.53832],[0.00352,0.48634,0.90866,0.53165],[0.00341,0.48202,0.90235,0.5252],[0.0033,0.47834,0.89664,0.51896],[0.0032,0.47525,0.89151,0.51294],[0.0031,0.47266,0.8869,0.50714],[0.003,0.47053,0.88276,0.50155],[0.00291,0.46877,0.87906,0.49618],[0.00282,0.46733,0.87573,0.49102],[0.00273,0.46614,0.87273,0.48608],[0.00265,0.46514,0.87001,0.48135],[0.00257,0.46427,0.86751,0.47682],[0.00249,0.46348,0.8652,0.47248],[0.00241,0.46272,0.86304,0.46833],[0.00233,0.46197,0.86099,0.46436],[0.00226,0.46118,0.85904,0.46058],[0.00219,0.46035,0.85717,0.45699],[0.00212,0.45945,0.85535,0.45358],[0.00206,0.45849,0.85359,0.45036],[0.00199,0.45744,0.85185,0.44733],[0.00193,0.45631,0.85014,0.44447],[0.00187,0.45509,0.84844,0.44177],[0.00181,0.45377,0.84672,0.4392],[0.00176,0.45237,0.845,0.43674],[0.0017,0.45088,0.84325,0.43438],[0.00165,0.44933,0.84146,0.43209],[0.0016,0.44772,0.83965,0.42985],[0.00155,0.44609,0.83781,0.42766],[0.0015,0.44444,0.83594,0.42548],[0.00146,0.44281,0.83405,0.42332],[0.00141,0.44121,0.83216,0.42117],[0.00137,0.43967,0.83027,0.41901],[0.00132,0.43819,0.82839,0.41685],[0.00128,0.4368,0.82653,0.41469],[0.00124,0.43549,0.8247,0.41252],[0.00121,0.43428,0.82291,0.41035],[0.00117,0.43316,0.82117,0.40819],[0.00113,0.43213,0.81948,0.40605],[0.0011,0.43118,0.81785,0.40394],[0.00106,0.4303,0.81629,0.40187],[0.00103,0.42949,0.81478,0.39986],[0.001,0.42872,0.81335,0.39792],[0.00097,0.42798,0.81198,0.39606],[0.00094,0.42727,0.81069,0.39428],[0.00091,0.42656,0.80946,0.39261],[0.00088,0.42586,0.80829,0.39104],[0.00085,0.42515,0.80719,0.38958],[0.00083,0.42442,0.80615,0.38824],[0.0008,0.42367,0.80516,0.387],[0.00078,0.4229,0.80421,0.3859],[0.00075,0.42212,0.80326,0.38494],[0.00073,0.42134,0.80223,0.38414],[0.00071,0.42055,0.80097,0.38347],[0.00068,0.41966,0.79929,0.38286],[0.00066,0.41855,0.79694,0.38215],[0.00064,0.41705,0.79365,0.38114],[0.00062,0.41494,0.78912,0.37958],[0.0006,0.41199,0.78311,0.37723],[0.00058,0.40799,0.77539,0.37384],[0.00057,0.40278,0.76582,0.36923],[0.00055,0.39623,0.75437,0.36326],[0.00053,0.38831,0.74104,0.35588],[0.00051,0.37901,0.72597,0.34711],[0.0005,0.36825,0.70933,0.33679],[0.00048,0.35683,0.69129,0.32635],[0.00047,0.34577,0.67198,0.31624],[0.00045,0.33505,0.65114,0.30643],[0.00044,0.32467,0.63096,0.29821],[0.00043,0.3146,0.6114,0.29326],[0.00041,0.30485,0.59245,0.29142],[0.0004,0.2954,0.57534,0.29646],[0.00039,0.28624,0.56076,0.31285],[0.00038,0.27737,0.54847,0.33671],[0.00036,0.26877,0.53827,0.36398],[0.00035,0.26044,0.52996,0.39069],[0.00034,0.25236,0.5233,0.41322],[0.00033,0.24481,0.51803,0.42849],[0.00032,0.2394,0.51393,0.4342],[0.00031,0.23567,0.5108,0.4331],[0.0003,0.23347,0.50853,0.42953],[0.00029,0.23266,0.50711,0.42368],[0.00028,0.23489,0.5066,0.41642],[0.00027,0.24234,0.5089,0.40904],[0.00027,0.25376,0.51608,0.40237],[0.00026,0.2681,0.52775,0.39661],[0.00025,0.28447,0.54319,0.39164],[0.00024,0.30213,0.56148,0.38735],[0.00023,0.32044,0.58165,0.38358],[0.00023,0.33882,0.6028,0.38025],[0.00022,0.35676,0.62416,0.37728],[0.00021,0.37383,0.64508,0.37462],[0.00021,0.38968,0.66506,0.37222],[0.0002,0.40404,0.68373,0.37006],[0.00019,0.41668,0.7008,0.36811],[0.00019,0.42749,0.71608,0.36634],[0.00018,0.43636,0.72943,0.36474],[0.00018,0.44325,0.74073,0.36329],[0.00017,0.44817,0.74993,0.36195],[0.00017,0.45112,0.75698,0.36071],[0.00016,0.45212,0.76183,0.35951],[0.00016,0.45193,0.76448,0.35834],[0.00015,0.45131,0.76495,0.35715],[0.00015,0.45024,0.76459,0.35589],[0.00014,0.4487,0.76376,0.35455],[0.00014,0.44669,0.76245,0.3531],[0.00013,0.44423,0.76066,0.35153],[0.00013,0.44136,0.75841,0.34983],[0.00012,0.43813,0.75573,0.34801],[0.00012,0.43461,0.75265,0.34606],[0.00012,0.43083,0.74922,0.34399],[0.00011,0.42685,0.74549,0.3418],[0.00011,0.42272,0.74151,0.33949],[0.00011,0.41849,0.73733,0.33708],[0.0001,0.41421,0.73301,0.33457],[0.0001,0.40994,0.72861,0.332],[0.0001,0.40574,0.72416,0.3294],[9e-05,0.40167,0.7197,0.32682],[9e-05,0.39774,0.71522,0.3243],[9e-05,0.39397,0.71064,0.32186],[9e-05,0.3903,0.70585,0.31949],[8e-05,0.38661,0.70067,0.31711],[8e-05,0.38273,0.69489,0.31459],[8e-05,0.37846,0.68829,0.31174],[8e-05,0.37357,0.68064,0.30838],[7e-05,0.36787,0.67177,0.30431],[7e-05,0.36115,0.66156,0.29935],[7e-05,0.35329,0.64993,0.29334],[7e-05,0.34411,0.6369,0.28613],[6e-05,0.33344,0.62255,0.27726],[6e-05,0.32311,0.607,0.26867],[6e-05,0.31309,0.59038,0.26034],[6e-05,0.30338,0.57264,0.25227],[6e-05,0.29398,0.55489,0.24445],[6e-05,0.28487,0.53769,0.23687],[5e-05,0.27603,0.52102,0.22953],[5e-05,0.26748,0.50487,0.22241],[5e-05,0.25919,0.48922,0.21552],[5e-05,0.25115,0.47405,0.20884],[5e-05,0.24337,0.45935,0.20236],[5e-05,0.23582,0.44511,0.19609],[4e-05,0.22851,0.43132,0.19001],[4e-05,0.22143,0.41795,0.18412],[4e-05,0.21456,0.40499,0.17841],[4e-05,0.20791,0.39243,0.17288],[4e-05,0.20147,0.38027,0.16752],[4e-05,0.19522,0.36848,0.16233],[4e-05,0.18917,0.35706,0.1573],[4e-05,0.1833,0.34599,0.15242],[3e-05,0.17762,0.33526,0.1477],[3e-05,0.17212,0.32487,0.14312],[3e-05,0.16678,0.3148,0.13868],[3e-05,0.16161,0.30504,0.13438],[3e-05,0.1566,0.29558,0.13022],[3e-05,0.15175,0.28642,0.12618],[3e-05,0.14704,0.27754,0.12227],[3e-05,0.14248,0.26894,0.11848],[3e-05,0.13807,0.2606,0.1148],[3e-05,0.13379,0.25252,0.11125],[3e-05,0.12964,0.24469,0.1078],[2e-05,0.12562,0.23711,0.10446],[2e-05,0.12173,0.22976,0.10122],[2e-05,0.11795,0.22264,0.09808],[2e-05,0.1143,0.21573,0.09504],[2e-05,0.11075,0.20905,0.09209],[2e-05,0.10732,0.20257,0.08924],[2e-05,0.10399,0.19629,0.08647],[2e-05,0.10077,0.1902,0.08379],[2e-05,0.09764,0.18431,0.08119],[2e-05,0.09462,0.17859,0.07868],[2e-05,0.09168,0.17306,0.07624],[2e-05,0.08884,0.16769,0.07387],[2e-05,0.08609,0.16249,0.07158],[2e-05,0.08342,0.15745,0.06936],[2e-05,0.08083,0.15257,0.06721],[2e-05,0.07833,0.14784,0.06513],[1e-05,0.0759,0.14326,0.06427],[1e-05,0.07355,0.13882,0.07624],[1e-05,0.07127,0.13452,0.10213],[1e-05,0.06906,0.13088,0.14086],[1e-05,0.06692,0.13055,0.19101],[1e-05,0.06484,0.14486,0.2501],[1e-05,0.0695,0.17461,0.31478],[1e-05,0.08499,0.21843,0.38119],[1e-05,0.1085,0.27423,0.44539],[1e-05,0.13787,0.33921,0.50367],[1e-05,0.17124,0.41017,0.55288],[1e-05,0.20703,0.48368,0.59072],[1e-05,0.24394,0.55641,0.61599],[1e-05,0.28087,0.62539,0.62881],[1e-05,0.31696,0.68823,0.6307],[1e-05,0.35151,0.74327,0.62927],[1e-05,0.38387,0.78975,0.62642],[1e-05,0.41335,0.82767,0.62247],[1e-05,0.43942,0.85755,0.61771],[1e-05,0.46173,0.87998,0.61239],[1e-05,0.48019,0.89552,0.60666],[1e-05,0.4948,0.90445,0.60059],[1e-05,0.50562,0.90686,0.59421],[1e-05,0.51263,0.90596,0.58741],[1e-05,0.51569,0.90347,0.58007],[1e-05,0.51544,0.89919,0.572],[1e-05,0.51421,0.89295,0.563],[1e-05,0.51184,0.8846,0.55288],[1e-05,0.50822,0.87411,0.54148],[1e-05,0.50328,0.86153,0.52869],[1e-05,0.49705,0.84701,0.51436],[1e-05,0.48961,0.83078,0.49842],[1e-05,0.48112,0.81317,0.48297],[1e-05,0.47177,0.79453,0.46799],[1e-05,0.46172,0.77528,0.45349],[0.0,0.45105,0.75581,0.43943],[0.0,0.43982,0.73639,0.42581],[0.0,0.42806,0.71714,0.41534],[0.0,0.41574,0.69801,0.40772],[0.0,0.40285,0.679,0.4026],[0.0,0.39036,0.6603,0.39966],[0.0,0.37826,0.64257,0.3984],[0.0,0.36654,0.62653,0.39826],[0.0,0.35517,0.61255,0.39996],[0.0,0.34537,0.60064,0.40086],[0.0,0.3369,0.5906,0.4003],[0.0,0.3297,0.58216,0.39849],[0.0,0.32369,0.57506,0.39505],[0.0,0.3188,0.56905,0.38981],[0.0,0.31496,0.56401,0.38297],[0.0,0.31208,0.55987,0.3753],[0.0,0.31007,0.55663,0.3678],[0.0,0.30883,0.55435,0.36105],[0.0,0.30827,0.55302,0.35514],[0.0,0.30839,0.55257,0.34995],[0.0,0.31092,0.5541,0.34537],[0.0,0.31515,0.55825,0.34131],[0.0,0.32033,0.56377,0.33767],[0.0,0.32565,0.56941,0.33435],[0.0,0.33021,0.57398,0.33124],[0.0,0.33316,0.57639,0.32819],[0.0,0.33372,0.57623,0.32501],[0.0,0.3332,0.57523,0.32153],[0.0,0.33192,0.57317,0.31754],[0.0,0.32979,0.56991,0.31289],[0.0,0.32679,0.56536,0.30743],[0.0,0.32298,0.55947,0.30106],[0.0,0.31844,0.5523,0.29368],[0.0,0.31328,0.54388,0.28517],[0.0,0.30759,0.53432,0.27633],[0.0,0.30133,0.52377,0.26777],[0.0,0.29441,0.5124,0.25947],[0.0,0.28669,0.50038,0.25444],[0.0,0.2778,0.48789,0.25292],[0.0,0.26919,0.47563,0.26371],[0.0,0.26084,0.46532,0.29188],[0.0,0.25517,0.4583,0.33469],[0.0,0.25185,0.45484,0.38841],[0.00783,0.25045,0.45468,0.44861],[0.02314,0.25033,0.46701,0.51051],[0.04475,0.25269,0.48834,0.56927],[0.07183,0.25563,0.51521,0.62042],[0.10339,0.25992,0.54505,0.66019],[0.13815,0.27004,0.57611,0.68589],[0.17461,0.29066,0.60724,0.69596],[0.21139,0.32297,0.6376,0.69477],[0.24728,0.3649,0.66606,0.69046],[0.28143,0.41241,0.69112,0.68336],[0.3132,0.46054,0.71097,0.67407],[0.34226,0.50415,0.72363,0.66324],[0.36871,0.53849,0.72735,0.65146],[0.39279,0.55989,0.72605,0.63911],[0.41462,0.56696,0.72263,0.62644],[0.43418,0.56597,0.71734,0.61354],[0.45146,0.56404,0.71089,0.60045],[0.46672,0.56311,0.7042,0.58717],[0.48043,0.56901,0.69793,0.57358],[0.49303,0.58467,0.6923,0.55961],[0.50491,0.60606,0.68709,0.54539],[0.51609,0.62852,0.68186,0.53112],[0.52639,0.64782,0.67607,0.51691],[0.53554,0.66064,0.66921,0.50287],[0.54331,0.66512,0.66084,0.48918],[0.54951,0.66426,0.65072,0.47608],[0.55422,0.66188,0.63897,0.46362],[0.55763,0.65866,0.62626,0.45153],[0.56001,0.65554,0.61376,0.43954],[0.5618,0.65331,0.60251,0.42766],[0.56339,0.65232,0.59278,0.41583],[0.56499,0.6531,0.58435,0.40386],[0.56679,0.65754,0.57676,0.39181],[0.5688,0.66305,0.56951,0.38002],[0.57086,0.66735,0.56207,0.36875],[0.57286,0.66874,0.55402,0.35814],[0.57466,0.66823,0.54504,0.34812],[0.57611,0.66692,0.53495,0.33863],[0.57724,0.66494,0.52389,0.32974],[0.57811,0.66262,0.51243,0.32135],[0.57878,0.66036,0.50133,0.31319],[0.57941,0.65847,0.49122,0.30529],[0.58013,0.6571,0.48227,0.29765],[0.58093,0.65626,0.47426,0.29015],[0.58183,0.65578,0.4669,0.2828],[0.58279,0.65545,0.45985,0.27573],[0.58365,0.65506,0.45277,0.26888],[0.58434,0.65443,0.44543,0.2623],[0.58478,0.65347,0.43771,0.25601],[0.58489,0.65221,0.4296,0.24988],[0.58485,0.65076,0.42131,0.24393],[0.58474,0.64927,0.41324,0.23818],[0.58458,0.64792,0.40567,0.23247],[0.58437,0.64682,0.39878,0.22674],[0.58412,0.64601,0.39261,0.22111],[0.58385,0.64547,0.38702,0.21547],[0.58356,0.64511,0.38184,0.20982],[0.58325,0.64483,0.37689,0.2043],[0.58293,0.64453,0.372,0.19888],[0.58259,0.64414,0.36703,0.19361],[0.58224,0.64361,0.36196,0.1886],[0.58188,0.64295,0.3568,0.18377],[0.58151,0.64222,0.35161,0.17909],[0.58116,0.64145,0.34654,0.17471],[0.58082,0.64071,0.34169,0.17053],[0.5805,0.64005,0.33709,0.16649],[0.58023,0.63946,0.33279,0.16271],[0.58,0.63894,0.32871,0.15915],[0.5798,0.63847,0.32476,0.15574],[0.57965,0.63797,0.32089,0.15259],[0.57955,0.63743,0.31701,0.14964],[0.57946,0.63681,0.31306,0.14683],[0.57941,0.6361,0.30905,0.14424],[0.57937,0.63533,0.30502,0.1418],[0.57934,0.63452,0.301,0.13943],[0.57932,0.63371,0.29709,0.13717],[0.5793,0.63294,0.29335,0.13501],[0.57927,0.63224,0.2898,0.13281],[0.57923,0.63162,0.28648,0.13063],[0.57917,0.63107,0.28338,0.12848],[0.57908,0.63059,0.28044,0.12626],[0.57896,0.63015,0.27765,0.12401],[0.5788,0.62973,0.275,0.12176],[0.57857,0.62933,0.27241,0.1194],[0.5783,0.62893,0.2699,0.11696],[0.57798,0.62853,0.26749,0.11451],[0.57761,0.62814,0.26517,0.1119],[0.57719,0.62777,0.26303,0.10921],[0.57669,0.62738,0.26116,0.10672],[0.57603,0.6269,0.2596,0.10446],[0.57511,0.62618,0.25835,0.10243],[0.57377,0.62502,0.25733,0.10066],[0.57181,0.62321,0.25634,0.09895],[0.56901,0.62046,0.25515,0.097],[0.56517,0.61654,0.25351,0.09459],[0.56008,0.61123,0.25114,0.09166],[0.55362,0.60436,0.2478,0.08882],[0.54569,0.59585,0.24328,0.08607],[0.53626,0.58569,0.23739,0.0834],[0.52536,0.57396,0.23003,0.08081],[0.51308,0.56076,0.2229,0.07831],[0.49947,0.54624,0.21599,0.07588],[0.48436,0.5304,0.20929,0.07353],[0.46935,0.51396,0.2028,0.07125],[0.4548,0.49802,0.19652,0.06904],[0.4407,0.48258,0.19042,0.0669],[0.42704,0.46762,0.18452,0.06483],[0.4138,0.45313,0.1788,0.06282],[0.40097,0.43908,0.17326,0.06087],[0.38854,0.42547,0.16789,0.05898],[0.3765,0.41228,0.16268,0.05715],[0.36483,0.3995,0.15764,0.05538],[0.35352,0.38711,0.15275,0.05367],[0.34256,0.37511,0.14802,0.052],[0.33194,0.36349,0.14343,0.05039],[0.32165,0.35222,0.13898,0.04883],[0.31168,0.3413,0.13467,0.04731],[0.30202,0.33072,0.1305,0.04585],[0.29265,0.32047,0.12645,0.04443],[0.28358,0.31053,0.12253,0.04305],[0.27479,0.30091,0.11874,0.04171],[0.26627,0.29158,0.11505,0.04042],[0.25802,0.28254,0.11149,0.03917],[0.25002,0.27378,0.10803,0.03795],[0.24227,0.26529,0.10468,0.03678],[0.23476,0.25707,0.10144,0.03564],[0.22748,0.2491,0.09829,0.03453],[0.22043,0.24138,0.09525,0.03346],[0.21359,0.23389,0.09229,0.03242],[0.20697,0.22664,0.08943,0.03142],[0.20056,0.21962,0.08666,0.03045],[0.19434,0.21281,0.08397,0.0295],[0.18832,0.20621,0.08137,0.02859],[0.18248,0.19982,0.07885,0.0277],[0.17682,0.19363,0.0764,0.02684],[0.17134,0.18762,0.07404,0.02601],[0.16603,0.18181,0.07174,0.0252],[0.16088,0.17617,0.06952,0.02442],[0.15589,0.17071,0.06736,0.02367],[0.15106,0.16542,0.06527,0.02293],[0.14638,0.16029,0.06325,0.02222],[0.14184,0.15532,0.06129,0.02153],[0.13744,0.15051,0.05939,0.02086],[0.13318,0.14584,0.05755,0.02022],[0.12905,0.14132,0.05576,0.01959],[0.12505,0.13694,0.05403,0.01898],[0.12118,0.13269,0.05236,0.0184],[0.11742,0.12858,0.05074,0.01782],[0.11378,0.12459,0.04916,0.01727],[0.11025,0.12073,0.04764,0.01674],[0.10683,0.11699,0.04616,0.01622],[0.10352,0.11336,0.04473,0.01572],[0.10031,0.10985,0.04335,0.01523],[0.0972,0.10644,0.042,0.01476],[0.09419,0.10314,0.0407,0.0143],[0.09127,0.09995,0.03944,0.01386],[0.08844,0.09685,0.03822,0.01343],[0.0857,0.09384,0.03703,0.01301],[0.08304,0.09094,0.03588,0.01261],[0.08047,0.08812,0.03477,0.01222],[0.07797,0.08538,0.03369,0.01184],[0.07556,0.08274,0.03265,0.01147],[0.07321,0.08017,0.03164,0.01111],[0.07095,0.07769,0.03066,0.01077],[0.06875,0.07528,0.0297,0.01044],[0.06661,0.07295,0.02878,0.01011],[0.06455,0.07068,0.02789,0.0098],[0.06255,0.06849,0.02703,0.0095],[0.06061,0.06637,0.02619,0.0092],[0.05873,0.06431,0.02538,0.00892],[0.05691,0.06232,0.02459,0.00864],[0.05515,0.06039,0.02383,0.00837],[0.05344,0.05851,0.02309,0.00811],[0.05178,0.0567,0.02237,0.00786],[0.05017,0.05494,0.02168,0.00762],[0.04862,0.05324,0.02101,0.00738],[0.04711,0.05159,0.02036,0.00715],[0.04565,0.04999,0.01973,0.00693],[0.04424,0.04844,0.01911,0.00672],[0.04286,0.04694,0.01852,0.00651],[0.04154,0.04548,0.01795,0.00631],[0.04025,0.04407,0.01739,0.00611],[0.039,0.04271,0.01685,0.00592],[0.03779,0.04138,0.01633,0.00574],[0.03662,0.0401,0.01582,0.00556],[0.03549,0.03886,0.01533,0.00539],[0.03439,0.03765,0.01486,0.00522],[0.03332,0.03649,0.0144,0.00506],[0.03229,0.03535,0.01395,0.0049],[0.03129,0.03426,0.01352,0.00475],[0.03032,0.0332,0.0131,0.0046],[0.02938,0.03217,0.01269,0.00446],[0.02847,0.03117,0.0123,0.00866],[0.02758,0.0302,0.01192,0.0283],[0.02673,0.02927,0.01155,0.06085],[0.0259,0.02836,0.01425,0.10527],[0.0251,0.02748,0.03268,0.1598],[0.02432,0.03251,0.06556,0.22162],[0.02356,0.05148,0.11155,0.28711],[0.02965,0.0809,0.16818,0.35227],[0.04103,0.11794,0.23209,0.41306],[0.05611,0.15955,0.29916,0.46575],[0.07395,0.20252,0.36495,0.50732],[0.09405,0.2435,0.42511,0.5357],[0.11626,0.27937,0.47584,0.54995],[0.14051,0.30774,0.51442,0.55048],[0.16647,0.32792,0.53964,0.54806],[0.19366,0.34201,0.55241,0.54344],[0.22148,0.35509,0.55625,0.53699],[0.24909,0.37288,0.55632,0.52904],[0.2756,0.39814,0.55694,0.5198],[0.30031,0.42992,0.55974,0.50943],[0.32275,0.46486,0.56395,0.49812],[0.34256,0.4987,0.56764,0.48611],[0.35924,0.52721,0.56868,0.4738],[0.37207,0.54683,0.56793,0.46151],[0.38027,0.55491,0.56586,0.44937],[0.38308,0.55384,0.5622,0.43729],[0.3824,0.54983,0.55682,0.42522],[0.38033,0.54281,0.54977,0.4132],[0.37677,0.53328,0.54137,0.40111],[0.37175,0.52249,0.53212,0.38868],[0.36541,0.51199,0.52259,0.37663],[0.35797,0.5024,0.51321,0.36495],[0.3496,0.49359,0.50411,0.35364],[0.34039,0.48507,0.49522,0.34267],[0.33016,0.47636,0.48639,0.33205],[0.31993,0.46708,0.47746,0.32176],[0.31001,0.45695,0.4683,0.31288],[0.3004,0.44586,0.45872,0.30742],[0.29109,0.43402,0.44872,0.30533],[0.28206,0.4224,0.43902,0.31152],[0.27332,0.4123,0.43112,0.33217],[0.26485,0.40419,0.42594,0.36381],[0.25801,0.3979,0.42356,0.40252],[0.25319,0.3929,0.42393,0.44414],[0.25017,0.38861,0.43352,0.48447],[0.24884,0.38456,0.44902,0.51968],[0.24988,0.38071,0.46786,0.54654],[0.25713,0.3777,0.48825,0.56271],[0.26875,0.37653,0.50906,0.56681],[0.28311,0.38253,0.52954,0.56507],[0.29879,0.39934,0.54883,0.56079],[0.31476,0.42347,0.56581,0.55425],[0.33015,0.45055,0.57901,0.54592],[0.3444,0.47598,0.58674,0.53633],[0.35732,0.49546,0.58741,0.52592],[0.36892,0.50561,0.58583,0.51495],[0.37918,0.50544,0.5824,0.50362],[0.38806,0.50327,0.57728,0.49204],[0.39563,0.50009,0.57105,0.48029],[0.40217,0.4975,0.56455,0.46841],[0.40811,0.49659,0.55844,0.45629],[0.41384,0.50095,0.55296,0.44384],[0.41956,0.51127,0.54795,0.43117],[0.42519,0.52368,0.54305,0.41846],[0.43042,0.5346,0.5378,0.40567],[0.43494,0.54115,0.53174,0.39309],[0.43843,0.54162,0.52449,0.38091],[0.44071,0.54035,0.5158,0.3691],[0.44187,0.53782,0.50569,0.35766],[0.44213,0.53453,0.49465,0.34657],[0.44206,0.53126,0.48368,0.33583],[0.44195,0.52865,0.47375,0.32542],[0.44184,0.52702,0.46518,0.31533],[0.44177,0.52633,0.45782,0.30555],[0.44171,0.52626,0.45132,0.29608],[0.44157,0.52694,0.4453,0.2869],[0.44121,0.5268,0.43939,0.27801],[0.44045,0.52595,0.43324,0.26939],[0.43907,0.52398,0.42655,0.26104],[0.43687,0.52058,0.41906,0.25295],[0.43365,0.51556,0.41053,0.24511],[0.42926,0.50883,0.4008,0.23751],[0.4236,0.50048,0.38959,0.23014],[0.41664,0.49071,0.37751,0.22301],[0.40841,0.47981,0.36581,0.2161],[0.39894,0.46815,0.35447,0.2094],[0.38831,0.45592,0.34348,0.20291],[0.37627,0.44316,0.33283,0.19662],[0.3646,0.42948,0.32251,0.19052],[0.3533,0.41617,0.31252,0.18461],[0.34235,0.40327,0.30283,0.1814],[0.33174,0.39076,0.29344,0.18393],[0.32145,0.37865,0.28527,0.20461],[0.31149,0.36691,0.28036,0.24201],[0.30183,0.35554,0.27902,0.29341],[0.29247,0.34768,0.29077,0.35477],[0.28398,0.34295,0.31891,0.42131],[0.27744,0.34091,0.35969,0.4881],[0.27239,0.34159,0.40857,0.55033],[0.26865,0.34958,0.46061,0.60373],[0.26605,0.36092,0.51088,0.64485],[0.26445,0.37206,0.55498,0.67144],[0.26374,0.38051,0.58963,0.68255],[0.26401,0.38556,0.6133,0.68177],[0.26721,0.38946,0.62691,0.67823],[0.27246,0.39699,0.63421,0.6723],[0.27913,0.41255,0.64093,0.66439],[0.28646,0.438,0.6516,0.65484],[0.29373,0.47258,0.66763,0.64394],[0.30062,0.51372,0.68789,0.63194],[0.30713,0.55822,0.71005,0.61906],[0.31335,0.60298,0.73159,0.60552],[0.31942,0.64531,0.75036,0.59146],[0.32544,0.68318,0.7647,0.57705],[0.33136,0.71515,0.77337,0.56243],[0.33712,0.74032,0.77559,0.54764],[0.34252,0.75819,0.77457,0.53265],[0.34734,0.76868,0.77189,0.51749],[0.35138,0.77195,0.76737,0.50205],[0.35441,0.77122,0.76089,0.48648],[0.35628,0.76918,0.75245,0.4714],[0.357,0.76598,0.74217,0.45679],[0.35693,0.76187,0.73045,0.44263],[0.35666,0.75725,0.71801,0.42891],[0.35623,0.75254,0.70581,0.41561],[0.35569,0.74813,0.69469,0.40273],[0.35512,0.74434,0.68512,0.39024],[0.35455,0.74135,0.67721,0.37814],[0.35404,0.73921,0.67085,0.36642],[0.35363,0.7379,0.66583,0.35506],[0.35333,0.73732,0.66188,0.34406],[0.35315,0.73741,0.65876,0.33339],[0.35311,0.73958,0.6562,0.32306],[0.35342,0.74291,0.65396,0.31304],[0.3542,0.74657,0.65185,0.30334],[0.35534,0.74991,0.64968,0.29393],[0.35672,0.75246,0.64729,0.28482],[0.35827,0.75387,0.64458,0.27599],[0.35986,0.75394,0.64145,0.26744],[0.36139,0.75365,0.63785,0.25915],[0.36281,0.75304,0.63379,0.25111],[0.36395,0.75211,0.62929,0.24333],[0.36472,0.75088,0.62441,0.23578],[0.36507,0.74939,0.61927,0.22847],[0.36504,0.74772,0.61398,0.22139],[0.36491,0.74594,0.60871,0.21453],[0.36468,0.74412,0.60361,0.20788],[0.36436,0.74235,0.59879,0.20143],[0.36396,0.74068,0.59436,0.19519],[0.36349,0.73916,0.59037,0.18914],[0.36297,0.73781,0.58684,0.18328],[0.36242,0.73665,0.58375,0.17759],[0.36183,0.73567,0.58105,0.17209],[0.36122,0.73485,0.57869,0.16675],[0.3606,0.73415,0.5766,0.16158],[0.35998,0.73355,0.5747,0.15658],[0.35937,0.73301,0.57293,0.15172],[0.35878,0.73252,0.57121,0.14702],[0.35822,0.73203,0.5695,0.14246],[0.35771,0.73153,0.56776,0.13804],[0.35724,0.73101,0.56595,0.13377],[0.35684,0.73045,0.56405,0.12962],[0.35651,0.72985,0.56205,0.1256],[0.35624,0.72922,0.55995,0.12171],[0.35605,0.72856,0.55776,0.11793],[0.35592,0.72787,0.5555,0.11428],[0.35586,0.72718,0.55318,0.11074],[0.35585,0.72648,0.55085,0.1073],[0.35601,0.7258,0.54854,0.10398],[0.3563,0.72514,0.54626,0.10075],[0.35669,0.72452,0.54407,0.09763],[0.35707,0.72394,0.54197,0.0946],[0.35741,0.72342,0.54,0.09167],[0.35769,0.72294,0.53816,0.08883],[0.3578,0.72251,0.53646,0.08607],[0.35779,0.72213,0.53489,0.08341],[0.35774,0.72177,0.53346,0.08082],[0.35763,0.72145,0.53216,0.07832],[0.35747,0.72115,0.53098,0.07589],[0.35725,0.72086,0.52991,0.07354],[0.35698,0.72056,0.52894,0.07126],[0.35668,0.7202,0.52807,0.06905],[0.35636,0.71972,0.52729,0.06691],[0.35602,0.71899,0.52651,0.06483],[0.35563,0.71784,0.52565,0.06282],[0.35508,0.71605,0.52452,0.06087],[0.35422,0.71338,0.52289,0.05899],[0.35286,0.70957,0.52051,0.05716],[0.35077,0.7044,0.51711,0.05539],[0.34774,0.69767,0.51244,0.05367],[0.34358,0.68926,0.50635,0.05201],[0.33818,0.6791,0.4987,0.05039],[0.33145,0.6672,0.48952,0.04883],[0.32334,0.65365,0.47886,0.04732],[0.31356,0.63859,0.46684,0.04585],[0.30384,0.62212,0.45354,0.04443],[0.29442,0.60429,0.43948,0.04305],[0.28529,0.58556,0.42585,0.04172],[0.27645,0.5674,0.41265,0.0413],[0.26788,0.54981,0.39986,0.05491],[0.25957,0.53277,0.38747,0.08115],[0.25153,0.51625,0.37545,0.1188],[0.24373,0.50025,0.36619,0.16648],[0.23617,0.48474,0.36018,0.22195],[0.22885,0.47195,0.35785,0.28207],[0.22176,0.46238,0.36504,0.34325],[0.21488,0.45578,0.38925,0.40174],[0.20869,0.45197,0.42722,0.45401],[0.20358,0.45075,0.47508,0.49696],[0.19929,0.45595,0.52862,0.52823],[0.19579,0.47005,0.58363,0.5464],[0.19306,0.49034,0.63607,0.5512],[0.19112,0.51422,0.68235,0.54959],[0.18994,0.53922,0.71952,0.54562],[0.18949,0.56293,0.74556,0.53958],[0.19049,0.58313,0.75935,0.53181],[0.19413,0.59787,0.76059,0.52265],[0.19957,0.60573,0.75822,0.51236],[0.20591,0.60591,0.75306,0.50115],[0.21238,0.6043,0.74502,0.48922],[0.21836,0.60103,0.73413,0.4767],[0.22353,0.59639,0.72072,0.46368],[0.22782,0.59098,0.7057,0.45026],[0.23133,0.58561,0.69085,0.43631],[0.23432,0.58105,0.67778,0.42278],[0.23707,0.57775,0.66701,0.40967],[0.23983,0.57588,0.65846,0.39697],[0.24276,0.57537,0.6518,0.38467],[0.2459,0.57838,0.64666,0.37274],[0.24924,0.58533,0.64266,0.36119],[0.25272,0.59455,0.63947,0.34999],[0.25614,0.60464,0.63675,0.33914],[0.25934,0.61445,0.63424,0.32863],[0.26221,0.62307,0.63169,0.31844],[0.26461,0.6299,0.62889,0.30857],[0.26655,0.63452,0.62568,0.299],[0.2681,0.63673,0.62194,0.28973],[0.26935,0.63668,0.61755,0.28075],[0.27043,0.63613,0.61247,0.27205],[0.27138,0.63508,0.60669,0.26362],[0.27221,0.63356,0.60021,0.25544],[0.27294,0.63163,0.59313,0.24752],[0.2735,0.62937,0.58558,0.23985],[0.27392,0.6269,0.57778,0.23242],[0.27426,0.62434,0.56996,0.22521],[0.27454,0.62182,0.56238,0.21823],[0.27486,0.61944,0.55524,0.21146],[0.27525,0.61725,0.5487,0.20491],[0.27576,0.61525,0.54279,0.19856],[0.27636,0.61337,0.53747,0.1924],[0.27682,0.61145,0.53263,0.18644],[0.2768,0.60929,0.52803,0.18066],[0.27655,0.60665,0.52342,0.17506],[0.27588,0.60326,0.51852,0.16963],[0.27461,0.59889,0.51304,0.16437],[0.27252,0.59329,0.50674,0.15928],[0.26943,0.58632,0.49942,0.15434],[0.26519,0.57785,0.49095,0.14955],[0.25966,0.56784,0.4813,0.14492],[0.25263,0.55632,0.47046,0.14043],[0.2448,0.54333,0.45844,0.13607],[0.23721,0.52893,0.44516,0.13185],[0.22986,0.51286,0.43136,0.12777],[0.22273,0.49696,0.41799,0.12381],[0.21583,0.48156,0.40503,0.11997],[0.20914,0.46663,0.39247,0.11625],[0.20266,0.45216,0.38031,0.11265],[0.19637,0.43815,0.36852,0.10915],[0.19029,0.42456,0.35709,0.10577],[0.18439,0.4114,0.34602,0.10249],[0.17867,0.39865,0.3353,0.10083],[0.17313,0.38629,0.3249,0.10882],[0.16776,0.37431,0.31483,0.1304],[0.16256,0.36271,0.30685,0.1631],[0.15752,0.35147,0.30148,0.20397],[0.15264,0.34057,0.29865,0.24953],[0.14791,0.33001,0.29839,0.29616],[0.14332,0.31978,0.30947,0.3407],[0.13888,0.31171,0.33152,0.38102],[0.13458,0.30545,0.36281,0.41664],[0.1304,0.30066,0.4012,0.44875],[0.12636,0.2971,0.44416,0.47954],[0.12244,0.29458,0.48872,0.51089],[0.11865,0.29296,0.53165,0.54327],[0.11497,0.29218,0.56965,0.57545],[0.11141,0.2922,0.59972,0.60505],[0.10795,0.2954,0.61966,0.62948],[0.10461,0.30062,0.62853,0.64699],[0.10136,0.30658,0.62824,0.6574],[0.09822,0.31206,0.62636,0.66235],[0.09518,0.31601,0.62363,0.6648],[0.09223,0.3177,0.62081,0.66753],[0.08937,0.31751,0.61819,0.67196],[0.0866,0.3168,0.61556,0.67786],[0.08391,0.31563,0.61243,0.68404],[0.08131,0.31407,0.60833,0.68921],[0.07879,0.31216,0.60301,0.69275],[0.07635,0.30987,0.59669,0.6949],[0.07398,0.30714,0.58999,0.69647],[0.07169,0.30391,0.58349,0.69829],[0.06947,0.30016,0.57736,0.70065],[0.06731,0.29594,0.57135,0.70327],[0.06522,0.29137,0.56503,0.70558],[0.0632,0.28651,0.55806,0.70709],[0.06124,0.28138,0.55042,0.70772],[0.05935,0.27593,0.54246,0.70779],[0.05751,0.27007,0.5347,0.70778],[0.05572,0.26371,0.52742,0.70777],[0.054,0.25676,0.52054,0.70769],[0.05232,0.24913,0.5137,0.70738],[0.0507,0.24141,0.50651,0.70659],[0.04913,0.23393,0.49871,0.70503],[0.0476,0.22667,0.4903,0.70245],[0.04613,0.21965,0.48152,0.69863],[0.0447,0.21284,0.47269,0.69339],[0.04331,0.20624,0.46393,0.68659],[0.04197,0.19985,0.45511,0.67813],[0.04067,0.19365,0.44588,0.66792],[0.03941,0.18765,0.43588,0.65595],[0.03819,0.18183,0.42474,0.64224],[0.037,0.17619,0.41195,0.62691],[0.03586,0.17073,0.39918,0.61013],[0.03474,0.16544,0.38681,0.59208],[0.03367,0.16031,0.37482,0.57372],[0.03262,0.15534,0.3632,0.55702],[0.03161,0.15053,0.35194,0.54329],[0.03063,0.14586,0.34103,0.53274],[0.02968,0.14134,0.33046,0.52545],[0.02876,0.13696,0.32178,0.52135],[0.02787,0.13271,0.31585,0.52018],[0.02701,0.13054,0.31323,0.5262],[0.02617,0.13307,0.31775,0.54003],[0.02536,0.14684,0.33848,0.55738],[0.02457,0.16977,0.37242,0.57425],[0.02489,0.19998,0.41596,0.58715],[0.02849,0.23566,0.46514,0.59337],[0.03453,0.27492,0.51597,0.59289],[0.04261,0.31587,0.56464,0.59038],[0.05246,0.35663,0.60772,0.58573],[0.0637,0.39537,0.64242,0.57906],[0.07601,0.43027,0.66678,0.57059],[0.08907,0.45964,0.67973,0.56064],[0.10251,0.48202,0.68099,0.54946],[0.11586,0.49641,0.6788,0.5373],[0.12855,0.50234,0.67403,0.52432],[0.1401,0.50185,0.6666,0.5107],[0.15018,0.49974,0.65654,0.49652],[0.15866,0.4963,0.64414,0.48178],[0.16571,0.4921,0.63023,0.46684],[0.17158,0.48789,0.61647,0.45237],[0.17666,0.48442,0.60434,0.43835],[0.18129,0.4821,0.59433,0.42476],[0.1857,0.48107,0.58635,0.41159],[0.19005,0.48202,0.58011,0.39883],[0.19437,0.48778,0.57527,0.38647],[0.19866,0.49678,0.5715,0.37449],[0.20293,0.50755,0.56849,0.36288],[0.20707,0.51886,0.56593,0.35163],[0.21102,0.5297,0.56357,0.34073],[0.2147,0.53924,0.56118,0.33017],[0.21798,0.54689,0.55858,0.31993],[0.22081,0.55213,0.55562,0.31001],[0.22317,0.55449,0.5522,0.3004],[0.22494,0.5543,0.54821,0.29109],[0.22595,0.55328,0.54357,0.28207],[0.22593,0.55127,0.53819,0.27332],[0.22555,0.5481,0.53194,0.26485],[0.22467,0.54359,0.52468,0.25664],[0.22309,0.53763,0.51628,0.24868],[0.22064,0.53013,0.50658,0.24097],[0.21716,0.52104,0.49546,0.2335],[0.2125,0.5104,0.48277,0.22626],[0.2064,0.49826,0.46793,0.21925],[0.2,0.48467,0.45343,0.21245],[0.1938,0.46964,0.43937,0.20587],[0.18779,0.45508,0.42575,0.19949],[0.18197,0.44098,0.41255,0.1933],[0.17633,0.42731,0.39976,0.18731],[0.17086,0.41406,0.38737,0.18414],[0.16556,0.40122,0.37536,0.18673],[0.16043,0.38879,0.36442,0.20733],[0.15546,0.37673,0.35696,0.24451],[0.15064,0.36505,0.35316,0.29557],[0.14597,0.35693,0.35363,0.3565],[0.14243,0.35196,0.37206,0.42255],[0.14052,0.3497,0.40453,0.48879],[0.13988,0.34964,0.44635,0.55046],[0.1421,0.35687,0.49242,0.6033],[0.14862,0.36758,0.53766,0.64391],[0.15845,0.37822,0.57754,0.67004],[0.17074,0.38623,0.60864,0.6808],[0.18478,0.39087,0.62932,0.67997],[0.19977,0.39433,0.64037,0.67641],[0.21509,0.40134,0.64546,0.6705],[0.23032,0.41631,0.65028,0.66262],[0.24486,0.44118,0.65935,0.65313],[0.25818,0.47521,0.67409,0.6423],[0.27015,0.51587,0.69331,0.63036],[0.28094,0.55998,0.71465,0.61755],[0.29082,0.60443,0.73555,0.60407],[0.30006,0.64656,0.75384,0.59008],[0.30884,0.68432,0.76782,0.57572],[0.3172,0.71628,0.77624,0.56115],[0.32509,0.7415,0.77829,0.5464],[0.33237,0.75949,0.77726,0.53145],[0.33883,0.77013,0.77457,0.51633],[0.34429,0.77356,0.77005,0.50095],[0.34853,0.77287,0.76359,0.48542],[0.35146,0.77086,0.75515,0.47038],[0.35308,0.76768,0.74487,0.45579],[0.35349,0.76359,0.73314,0.44166],[0.35336,0.75897,0.72066,0.42797],[0.35306,0.75424,0.7084,0.41471],[0.35264,0.7498,0.69721,0.40185],[0.35216,0.74596,0.68755,0.38939],[0.35168,0.74291,0.67954,0.37732],[0.35124,0.74071,0.67307,0.36562],[0.3509,0.73932,0.66793,0.35429],[0.35066,0.73867,0.66388,0.34331],[0.35055,0.73862,0.66065,0.33266],[0.35064,0.74052,0.658,0.32235],[0.35128,0.74366,0.65569,0.31236],[0.35237,0.74721,0.65352,0.30268],[0.35383,0.75053,0.65131,0.29329],[0.35552,0.75311,0.6489,0.2842],[0.35737,0.75459,0.64617,0.27539],[0.35924,0.75475,0.64304,0.26685],[0.36103,0.75449,0.63943,0.25858],[0.36265,0.75391,0.63536,0.25056],[0.36395,0.753,0.63084,0.2428],[0.36486,0.75181,0.62595,0.23527],[0.36536,0.75037,0.6208,0.22798],[0.36539,0.74876,0.61553,0.22091],[0.3653,0.74705,0.6103,0.21406],[0.36513,0.74531,0.60524,0.20743],[0.36487,0.74362,0.60048,0.201],[0.36455,0.74204,0.59612,0.19476],[0.36415,0.74061,0.59218,0.18873],[0.36369,0.73935,0.58868,0.18288],[0.3632,0.73825,0.58562,0.17721],[0.36266,0.73733,0.58292,0.17171],[0.3621,0.73656,0.58056,0.16639],[0.36152,0.73591,0.57845,0.16123],[0.36094,0.73534,0.57653,0.15623],[0.36037,0.73484,0.57475,0.15139],[0.35982,0.73437,0.57302,0.1467],[0.3593,0.73391,0.57131,0.14215],[0.35882,0.73343,0.56956,0.13774],[0.35838,0.73292,0.56774,0.13347],[0.35799,0.73238,0.56582,0.12934],[0.35766,0.73178,0.56381,0.12533],[0.35739,0.73114,0.56168,0.12144],[0.35719,0.73047,0.55946,0.11768],[0.35706,0.72977,0.55718,0.11403],[0.35698,0.72906,0.55484,0.11049],[0.35697,0.72834,0.55249,0.10707],[0.35709,0.72764,0.55015,0.10375],[0.35735,0.72697,0.54786,0.10053],[0.3577,0.72633,0.54564,0.09742],[0.35804,0.72573,0.54352,0.0944],[0.35833,0.72518,0.54151,0.09147],[0.35858,0.72468,0.53964,0.08863],[0.35867,0.72422,0.53791,0.08589],[0.35865,0.72381,0.53631,0.08322],[0.3586,0.72343,0.53486,0.08064],[0.35849,0.72307,0.53353,0.07814],[0.35832,0.72272,0.53231,0.07572],[0.35807,0.72237,0.53119,0.07337],[0.35775,0.72201,0.53015,0.0711],[0.35736,0.72164,0.52918,0.0689],[0.35691,0.72126,0.52827,0.06676],[0.35642,0.72087,0.52741,0.06469],[0.3559,0.72047,0.5266,0.06269],[0.35537,0.72007,0.52583,0.06074],[0.35485,0.71967,0.52508,0.05886],[0.35434,0.71928,0.52436,0.05703],[0.35386,0.71891,0.52365,0.05527],[0.35343,0.71855,0.52293,0.05355],[0.35304,0.71821,0.52221,0.05189],[0.35271,0.7179,0.52148,0.05028],[0.35246,0.7176,0.52073,0.04873],[0.35227,0.71733,0.51995,0.04722],[0.35215,0.71708,0.51914,0.04575],[0.35211,0.71684,0.5183,0.04433],[0.35222,0.71664,0.51744,0.04296],[0.3526,0.71644,0.51655,0.04163],[0.3532,0.71626,0.51564,0.04034],[0.3539,0.7161,0.51471,0.03909],[0.35466,0.71595,0.51379,0.03787],[0.35541,0.7158,0.51288,0.0367],[0.35606,0.71567,0.51199,0.03556],[0.3566,0.71553,0.51115,0.03446],[0.35694,0.71541,0.51036,0.03339],[0.35707,0.71529,0.50962,0.03236],[0.35706,0.71517,0.50896,0.03135],[0.35698,0.71505,0.50838,0.03038],[0.35686,0.71494,0.50787,0.02944],[0.35667,0.71483,0.50745,0.02853],[0.35643,0.71472,0.50711,0.02764],[0.35613,0.71461,0.50684,0.02679],[0.35578,0.7145,0.50664,0.02596],[0.3554,0.71439,0.5065,0.02515],[0.35498,0.71429,0.50641,0.02437],[0.35455,0.71419,0.50636,0.02362],[0.35412,0.7141,0.50633,0.02288],[0.3537,0.71401,0.50631,0.02217],[0.3533,0.71394,0.50628,0.02149],[0.35295,0.71388,0.50624,0.02082],[0.35265,0.71384,0.50618,0.02018],[0.35242,0.71381,0.50607,0.01955],[0.35225,0.71381,0.50593,0.01894],[0.35216,0.71386,0.50575,0.01836],[0.35214,0.71401,0.50551,0.01779],[0.35245,0.71422,0.50523,0.01724],[0.35304,0.71451,0.5049,0.0167],[0.35387,0.71486,0.50454,0.01618],[0.3549,0.71524,0.50416,0.01568],[0.356,0.71568,0.50375,0.0152],[0.35713,0.71613,0.50334,0.01473],[0.35824,0.71659,0.50294,0.01427],[0.35924,0.71707,0.50256,0.01383],[0.3601,0.71754,0.50221,0.0134],[0.36075,0.718,0.5019,0.01298],[0.36119,0.71845,0.50165,0.01258],[0.36139,0.71888,0.50146,0.01219],[0.36138,0.71929,0.50135,0.01181],[0.36131,0.71969,0.5013,0.01145],[0.3612,0.72005,0.50147,0.01109],[0.36102,0.72041,0.50195,0.01075],[0.36079,0.72074,0.50271,0.01041],[0.36052,0.72105,0.50368,0.01009],[0.36021,0.72135,0.50477,0.00978],[0.35988,0.72164,0.50594,0.00948],[0.35953,0.72193,0.50712,0.00918],[0.35918,0.72222,0.50824,0.0089],[0.35884,0.72251,0.50926,0.00862],[0.35853,0.72283,0.51011,0.00835],[0.35827,0.72316,0.51078,0.00809],[0.35805,0.72351,0.51122,0.00784],[0.3579,0.72389,0.51142,0.0076],[0.35781,0.72429,0.51141,0.00737],[0.3578,0.72471,0.51134,0.00714],[0.3581,0.72514,0.51122,0.00692],[0.3587,0.72559,0.51105,0.0067],[0.35954,0.72605,0.51082,0.00649],[0.36057,0.72651,0.51055,0.00629],[0.36174,0.72697,0.51024,0.0061],[0.36296,0.72743,0.5099,0.00591],[0.36417,0.72787,0.50955,0.00572],[0.36534,0.72829,0.5092,0.00555],[0.36637,0.7287,0.50886,0.00538],[0.36723,0.72908,0.50855,0.00521],[0.36788,0.72944,0.50828,0.00505],[0.3683,0.72976,0.50805,0.00489],[0.36846,0.73005,0.50789,0.00474],[0.36843,0.7303,0.50778,0.00459],[0.36835,0.73051,0.50775,0.00445],[0.36821,0.73069,0.5079,0.00431],[0.36801,0.73083,0.50835,0.00418],[0.36775,0.73094,0.50903,0.00405],[0.36744,0.73102,0.5099,0.00392],[0.36709,0.73108,0.51089,0.0038],[0.36671,0.73112,0.51193,0.00368],[0.36631,0.73116,0.51297,0.00357],[0.36591,0.73118,0.51396,0.00346],[0.36552,0.73118,0.51488,0.00335],[0.36518,0.73113,0.51572,0.00325],[0.3649,0.73097,0.51642,0.00315],[0.36469,0.73059,0.51678,0.00305],[0.3645,0.72981,0.5167,0.00296],[0.36424,0.72842,0.51629,0.00286],[0.36375,0.72615,0.51535,0.00277],[0.3628,0.72275,0.51362,0.00269],[0.36117,0.71796,0.51084,0.00261],[0.35861,0.71157,0.50676,0.00252],[0.35493,0.70342,0.50121,0.00245],[0.34995,0.69345,0.49405,0.00237],[0.34359,0.68165,0.48527,0.0023],[0.33578,0.6681,0.47492,0.00223],[0.32641,0.65294,0.46308,0.00216],[0.31629,0.63634,0.44974,0.00209],[0.30649,0.6184,0.43579,0.00203],[0.29698,0.59923,0.42228,0.00196],[0.28778,0.58066,0.40919,0.0019],[0.27886,0.56266,0.39651,0.00184],[0.27021,0.54521,0.38422,0.00179],[0.26184,0.52831,0.37231,0.00173],[0.25372,0.51194,0.36076,0.00168],[0.24585,0.49607,0.34958,0.00162],[0.23823,0.48069,0.33874,0.00157],[0.23085,0.46579,0.32824,0.00153],[0.22369,0.45135,0.31807,0.00148],[0.21676,0.43735,0.30821,0.00143],[0.21004,0.4238,0.29865,0.00139],[0.20353,0.41066,0.28939,0.00134],[0.19722,0.39793,0.28042,0.0013],[0.1911,0.38559,0.27173,0.00126],[0.18518,0.37364,0.26331,0.00122],[0.17944,0.36206,0.25514,0.00119],[0.17388,0.35083,0.24723,0.00115],[0.16849,0.33996,0.23957,0.00111],[0.16326,0.32942,0.23214,0.00108],[0.1582,0.31921,0.22495,0.00105],[0.1533,0.30931,0.21797,0.00101],[0.14854,0.29972,0.21122,0.00098],[0.14394,0.29043,0.20467,0.00095],[0.13948,0.28143,0.19832,0.00092],[0.13515,0.2727,0.19218,0.00089],[0.13096,0.26425,0.18622,0.00087],[0.1269,0.25606,0.18045,0.00084],[0.12297,0.24812,0.17485,0.00081],[0.11916,0.24043,0.16943,0.00079],[0.11546,0.23298,0.16418,0.00076],[0.11188,0.22575,0.15909,0.00074],[0.10842,0.21875,0.15416,0.00072],[0.10506,0.21197,0.14938,0.00069],[0.1018,0.2054,0.14475,0.00067],[0.09864,0.19903,0.14026,0.00065],[0.09559,0.19286,0.13591,0.00063],[0.09262,0.18689,0.1317,0.00061],[0.08975,0.18109,0.12762,0.00059],[0.08697,0.17548,0.12366,0.00057],[0.08427,0.17004,0.11983,0.00056],[0.08166,0.16477,0.11611,0.00054],[0.07913,0.15966,0.11251,0.00052],[0.07668,0.15471,0.10903,0.00051],[0.0743,0.14991,0.10565,0.00049],[0.072,0.14527,0.10237,0.00048],[0.06976,0.14076,0.0992,0.00046],[0.0676,0.1364,0.09612,0.00045],[0.06551,0.13217,0.09314,0.00043],[0.06347,0.12807,0.09025,0.00042],[0.06151,0.1241,0.08746,0.00041],[0.0596,0.12026,0.08475,0.00039],[0.05775,0.11653,0.08212,0.00038],[0.05596,0.11292,0.07957,0.00037],[0.05423,0.10942,0.07711,0.00036],[0.05255,0.10602,0.07472,0.00035],[0.05092,0.10274,0.0724,0.00034],[0.04934,0.09955,0.07016,0.00033],[0.04781,0.09647,0.06798,0.00032],[0.04633,0.09348,0.06587,0.00031],[0.04489,0.09058,0.06383,0.0003],[0.0435,0.08777,0.06185,0.00029],[0.04215,0.08505,0.05993,0.00028],[0.04084,0.08241,0.05808,0.00027],[0.03958,0.07986,0.05628,0.00026],[0.03835,0.07738,0.05453,0.00025],[0.03716,0.07498,0.05284,0.00025],[0.03601,0.07266,0.0512,0.00024],[0.03489,0.07041,0.04962,0.00023],[0.03381,0.06822,0.04808,0.00022],[0.03276,0.06611,0.04659,0.00022],[0.03175,0.06406,0.04514,0.00021],[0.03076,0.06207,0.04374,0.0002],[0.02981,0.06015,0.04239,0.0002],[0.02889,0.05828,0.04107,0.00019],[0.02799,0.05648,0.0398,0.00018],[0.02712,0.05473,0.03857,0.00018],[0.02628,0.05303,0.03737,0.00017],[0.02547,0.05139,0.03621,0.00017],[0.02468,0.04979,0.03509,0.00016],[0.02391,0.04825,0.034,0.00016],[0.02317,0.04675,0.03295,0.00015],[0.02245,0.0453,0.03193,0.00015],[0.02176,0.0439,0.03094,0.00014],[0.02108,0.04254,0.02998,0.00014]]};
+function driveAt(t){
+ const n=clamp(t/D)*(spectrum.drive.length-1),i=Math.floor(n);
+ const v=spectrum.drive[i],w=spectrum.drive[min(i+1,spectrum.drive.length-1)];
+ return v.map((a,j)=>mix(a,w[j],n-i));
+}
+// A second, transient field scatters off the instantaneous banks of the film.
+// Reconstruct the last 400 ms from a frozen outline for seekable playback.
+// The operator is div(c² grad(eta)), with no wet-dry flux and contact losses.
+const side=matchMedia('(pointer:coarse)').matches?224:320,steps=48;
+const wavesA=target(side,side),wavesB=target(side,side),inputWaves=target(side,side);
+const waveInit=program(tri,`in vec2 uv;out vec4 color;
+uniform sampler2D filmMap;
+uniform vec4 wk;
+void main(){
+ vec2 p=(uv-.5)*1.84;
+ vec4 f=texture(filmMap,uv);
+ float thick=.041*(1.-exp(-24.*max(0.,f.x/12.-.00046)));
+ float H=max(channel(p),thick)*.145;
+ float wet=smoothstep(.000025,.00040,H);
+ // The dominant angular frequency sets the local phase velocity.
+ float k=wk.x/.145;
+ float c2=(9.81/k+.0728*k/998.)*tanh(k*H)/(.145*.145*6.4*6.4);
+ float mobility=clamp(c2*wk.y,.0,.41)*wet;
+ float b=length(p)-.324;
+ float forcing=exp(-sq(b*91.))-.39*exp(-sq(b*35.));
+ forcing+=.38*(4.*f.x-texture(filmMap,uv+vec2(.005,0)).x-texture(filmMap,uv-vec2(.005,0)).x-texture(filmMap,uv+vec2(0,.005)).x-texture(filmMap,uv-vec2(0,.005)).x);
+ color=vec4(0.,0.,mobility,forcing);
+}`);
+const scatter=program(tri,`in vec2 uv;out vec4 color;
+uniform sampler2D impulse;uniform vec4 pulse;
+float flux(ivec2 p,vec4 x){
+ vec4 y=texelFetch(scene,p,0);
+ return (y.r-x.r)*min(x.b,y.b);
+}
+void main(){
+ ivec2 p=ivec2(gl_FragCoord.xy);
+ vec4 x=texelFetch(scene,p,0);
+ if(x.b<.00001){color=vec4(0.);return;}
+ float lap=flux(p+ivec2(0,1),x)+flux(p-ivec2(0,1),x)+flux(p+ivec2(1,0),x)+flux(p-ivec2(1,0),x);
+ vec2 s=texelFetch(impulse,p,0).xy;
+ float lag=s.y/max(.000001,s.x)-pulse.x;
+ float strike=clamp(s.x,0.,1.5)*exp(-sq(lag*75.));
+ float damping=.974-.115*(1.-smoothstep(.001,.072,x.b));
+ float velocity=(x.g+lap+pulse.y*x.a-.14*strike)*damping;
+ color=vec4((x.r+velocity)*.996,velocity,x.ba);
+}`);
+const strike=program(`
+layout(location=0) in vec2 xy;layout(location=1) in vec4 cr;layout(location=2) in vec4 data;
+out vec2 offset;flat out vec2 strength;
+void main(){
+ offset=2.*xy-1.;strength=data.xy;
+ gl_Position=vec4((cr.xy+offset*cr.z)/.92,0.,1.);
+}`,`in vec2 offset;flat in vec2 strength;out vec4 color;
+void main(){
+ float p=strength.x*exp(-5.8*dot(offset,offset));
+ color=vec4(p,p*strength.y,0,0);
+}`);
+function scatterWaves(t,use,full){
+ const energy=driveAt(t),k=spectrum.modes.map(q=>q[0]),omega=spectrum.modes.map(q=>q[1]);
+ let K=0,total=0;
+ for(let j=0;j<4;j++){K+=k[j]*energy[j];total+=energy[j]}
+ K=(K+81*.16)/(total+.16);
+ if(hdr){
+   inputWaves.bind();gl.clear(gl.COLOR_BUFFER_BIT);
+   const hits=[];
+   for(const a of impacts){
+     let age=t-a[0];if(age<0||age>.4)continue;
+     hits.push(a[1],a[2],max(.016,1.56*a[3]),0,a[4],age,0,0,0,0);
+   }
+   gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE);use(strike);drawShadows(hits);gl.disable(gl.BLEND);
+   filmLayer.sample(2);wavesA.bind();
+   let u=use(waveInit);gl.uniform4f(u.wk,K,(side/1.84/120)**2,0,0);full();
+   u=use(scatter);inputWaves.sample(5);gl.uniform1i(u.impulse,5);
+   let curr=wavesA,dest=wavesB;
+   for(let i=0;i<steps;i++){
+     const age=(steps-1-i)/120,s=t-age,amp=driveAt(s);
+     let drive=0;
+     for(let j=0;j<4;j++)drive+=amp[j]*sin(omega[j]*s+j*.77);
+     const f=.098*drive+.12*(excursion(s+.004)[0]+excursion(s-.004)[0]-2*excursion(s)[0])/(.004*.004*100);
+     dest.bind();curr.sample();gl.uniform4f(u.pulse,age,f*smooth(i/10),0,0);full();
+     let tmp=curr;curr=dest;dest=tmp;
+   }
+   curr.sample(4);
+ }else{wavesA.bind();gl.clear(gl.COLOR_BUFFER_BIT);wavesA.sample(4)}
+ return {k,amp:energy.map((a,j)=>a*sin(omega[j]*t+.77*j)),quad:energy.map((a,j)=>a*cos(omega[j]*t+.77*j))};
+}
+
+// Linear Rayleigh-Lamb free modes with viscous decay. Very fast modes
+// are attenuated over a shutter interval to avoid aliasing on tiny drops.
+function mode(r,age,n,slow,phase=0){
+ const R=r*scaleM,w=sqrt(n*(n-1)*(n+2)*sigma/(rhoWater*R**3));
+ const beta=(n-1)*(2*n+1)*nuWater/(R*R);
+ const wt=sqrt(max(0,w*w-beta*beta))/slow;
+ return exp(-beta*age/slow)/(1+(wt/167)**4)*cos(wt*age+phase);
+}
+function particles(t,m){
+ let large=[],small=[],shadows=[],sheet=[],wetList=[];
+ function bead(x,y,z,r,w,h,dx,dz,phase,deform,shadow=true){
+   if(r<.00029)return;
+   const list=r>.0066?large:small;
+   list.push(x,y,z,r,w,h,dx,dz,phase,deform);
+   if(shadow&&r>.0026&&y<.25&&x*x+z*z<.735)shadows.push(x,y,z,r,w,h,dx,dz,phase,deform);
+ }
+ const waterState=atTime(t),sources=new Map(),links=[];
+ const time=stepNo/HZ;
+ renderFans(waterState,time,m);opening(t);
+ for(let i=0;i<waterState.length;i++){
+   let p=waterState[i],{x,z,r,phase}=p;
+   let y=p.y;
+   const R=sqrt(x*x+z*z),ground=freeSurface(x,z,m);
+   const age=time-p.launch,after=time-p.impact;
+   const contact=exp(-after*17)*p.shock;
+   if(!p.flying){parcel(wetList,p,after,contact);if(time-p.broken<.07)sources.set(p.id,p);continue}
+   if(p.jet)continue;
+   const neck=p.neck||0, released=max(0,age-neck);
+   const sinceBreak=time-p.broken,sinceJoin=time-(p.join??-2);
+   const deformed=min(released,sinceBreak,sinceJoin);
+   const excitation=sinceJoin===deformed?p.joinAmp:sinceBreak===deformed?.42:min(.52,.21+.135*p.f0);
+   const speed2=(p.vx**2+p.vy**2+p.vz**2)*(scaleM*timeStretch)**2;
+   const airWe=1.204*speed2*2*r*scaleM/sigma;
+   const relax=exp(-deformed*1.96);
+   const osc=mode(r,deformed,2,6.4);
+   const stretch=neck?(.28+.21*cos(phase)+.082*p.f0)*exp(-released*38):.18*exp(-released*27);
+   let bulge=1+stretch+excitation*osc*relax-min(.19,.114*airWe);
+   if(p.split)bulge+=.47*smooth(1-(p.splitTime-time)/.046);
+   const odd=-.128*stretch/.49-(.106+.046*cos(phase))*mode(r,deformed,3,6.4)*exp(-deformed*3.4);
+   const shear=.12*relax*mode(r,deformed,2,6.4,phase);
+   let lift=smooth(age/max(.024,neck));
+   if(p.parent>=0||p.trail!=null||p.released)lift=1;
+   if(p.trail!=null||p.released)bulge+=.52*exp(-age*29);
+   bulge=mix(.45-.18*contact,bulge,lift);
+   y=max(ground+.21*r,y);
+   if(p.vy<0&&y-ground<r*1.24)bulge*=.55+.45*smooth((y-ground)/r-.24);
+   if(springs.length&&age<.2)sources.set(p.id,p);
+   bulge=max(.245,bulge);
+   if(time-p.broken<.07){
+      sources.set(p.id,p);
+      if(p.parent>=0&&p.r>.0038)links.push(p);
+   }
+   const tilt=min(1,age/.036)*(.15+relax*.51)*min(1,.78/max(.01,hypot(p.vx,p.vz)));
+   bead(x,y,z,r,1/sqrt(bulge),bulge,tilt*p.vx,tilt*p.vz,max(-.235,odd)*lift,shear);
+ }
+ // Each satellite pulls a tapered ligament out of the parent before separation.
+ for(const b of links){
+   const a=sources.get(b.parent);if(!a)continue;
+   const dx=b.x-a.x,dy=b.y-a.y,dz=b.z-a.z;
+   const d=hypot(dx,dy,dz),f=(time-b.broken)/.070;
+   if(d<a.r*.75||d>6*b.r+a.r)continue;
+   const l=hypot(dx,dz)||1,ux=-dz/l,uz=dx/l,vx=-dx*dy/(d*l),vz=-dz*dy/(d*l),vy=l/d;
+   let prev=[];
+   for(let j=0;j<=7;j++){
+     let k=j/7;
+     const rad=b.r*(.54+.37*cos(TAU*k))*(1-smooth(f));
+     let row=[];
+     for(let i=0;i<=8;i++){
+        let theta=TAU*i/8,xx=ux*cos(theta)+vx*sin(theta),yy=vy*sin(theta),zz=uz*cos(theta)+vz*sin(theta);
+        row.push([a.x+k*dx+xx*rad,a.y+k*dy+yy*rad,a.z+k*dz+zz*rad,xx,yy,zz]);
+        if(i*j>0)sheet.push(...prev[i-1],...prev[i],...row[i],...prev[i-1],...row[i],...row[i-1]);
+     }
+     prev=row;
+   }
+ }
+ // A stretching contact bridge is anchored to the actual point of departure.
+ // It narrows at mid-height, pinches and recoils into the lower bead.
+ for(const s of springs){
+   const p=sources.get(s.id);if(!p)continue;
+   const base=freeSurface(s.x,s.z,m),gap=p.y-base;
+   if(gap<=s.rad*.47)continue;
+   const life=clamp((time-s.start)/s.span),pinch=smooth((life-.47)/.25);
+   const length=min(1,(s.rad*2.3)/gap);
+   const retreat=smooth((life-.69)/.31);
+   const extent=1-retreat*.998;
+   // Normal derived from the meridian. The base flares tangent to the pool,
+   // the waist contracts and the strand pulls back below the pinch point.
+   const waist=.51+.12*sin(p.phase),bulb=.48+.085*cos(p.phase);
+   const radiusAt=k=>s.rad*(bulb+.92*exp(-k*8)+.36*k**5)*pow(length,.39)*
+       (1-.997*pinch*exp(-((k-waist)**2)*31))*(1-retreat);
+   let prev=[];
+   for(let j=0;j<=20;j++){
+     const k=j/20,u=k*extent;
+     let mx=mix(s.x,p.x,u),mz=mix(s.z,p.z,u);
+     let my=base+gap*u-.006*pow(1-k,5);
+     const width=radiusAt(k);
+     const dw=(radiusAt(k+.002)-radiusAt(k-.002))/.004;
+     let row=[];
+     for(let i=0;i<=16;i++){
+       let ang=TAU*i/16,nx=cos(ang),nz=sin(ang);
+       let ny=-((nx*(p.x-s.x)+nz*(p.z-s.z))*extent+dw)/(gap*extent+.030*(1-k)**4);
+       row.push([mx+nx*width,my,mz+nz*width,nx,ny,nz]);
+       if(i*j>0)sheet.push(...prev[i-1],...prev[i],...row[i],...prev[i-1],...row[i],...row[i-1]);
+     }
+     prev=row;
+   }
+ }
+ for(let {time,x,z,scale,vel,spokes,seed} of splashes){
+   if(time>2.)continue;let u=(t-time)/(.38+.066*vel);
+   if(u<=0||u>=1)continue;
+   const amp=sin(PI*pow(u,.72)),radius=scale*(.017+.129*sqrt(u)),height=.155*amp*vel;
+   function pt(a,k){
+     const wav=sin((a-seed)*spokes);
+     const lip=.58+.19*sin(3*a+seed+u*4)+(.48+.27*cos(5*a+u*7))*pow(.5+.5*wav,3.)+.123*sin(7*a+2*seed)+.049*cos(15*a-7*u);
+     let rad=radius*(.56+.41*k*k+.07*sin(5*a+7*u)+.125*sin(3*a+seed)+.14*lip*k);
+     let X=x+cos(a)*rad+.004*k*sin(17*a+k*4+u*7),Z=z+sin(a)*rad+.004*k*cos(21*a+k*4+u*6);
+     let Y=surface(X,Z,m)+.0008+height*(k*lip+.036*sin(6*a+5*k+3*u)*k);
+     return [X,Y,Z];
+   }
+   let prev=[];
+   for(let j=0;j<=9;j++){
+     let row=[];
+     for(let i=0;i<=144;i++){
+       const a=TAU*i/144,k=j/9;
+       const p=pt(a,k),v=pt(a+.002,k),w=pt(a,k+.002);
+       let A=v.map((x,i)=>x-p[i]),B=w.map((x,i)=>x-p[i]);
+       let n=[A[1]*B[2]-A[2]*B[1],A[2]*B[0]-A[0]*B[2],A[0]*B[1]-A[1]*B[0]],L=hypot(...n)||1;
+       row.push([...p,...n.map(x=>x/L)]);
+       if(i*j>0)sheet.push(...prev[i-1],...prev[i],...row[i],...prev[i-1],...row[i],...row[i-1]);
+     }
+     prev=row;
+   }
+   let lipPts=[],lipR=[];
+   for(let j=0;j<=180;j++){
+     const a=TAU*j/180;
+     lipPts.push(pt(a,1));lipR.push(amp*(.0035+.0013*sin(a*20+u*10)+.00085*cos(a*7)));
+   }
+   hose(lipPts,lipR,10);
+   for(let i=0;i<spokes;i++){
+     let a=seed+TAU*(i+.25)/spokes,ptop=pt(a,1);
+     bead(...ptop,(.0071+.0025*sin(i*4.73))*amp*scale,.91,1.36,.21*cos(a),.21*sin(a),.095*sin(i*12.+u*7.),.056,false);
+   }
+ }
+ return {large,small,shadows,sheet,wetList};
+}
+const glowP=program(tri,`in vec2 uv;out vec4 color;uniform vec2 radius;
+void main(){
+ vec3 sum=vec3(0.);
+ for(int i=-5;i<=5;i++)sum+=textureLod(scene,uv+float(i)*radius,0.).rgb*exp(-float(i*i)*.098);
+ color=vec4(sum*.181,1.);
+}`);
+const grade=program(tri,`in vec2 uv;out vec4 color;uniform sampler2D glow;
+void main(){
+ vec4 s=texture(scene,uv);
+ vec2 p=uv*2.-1.;
+ vec3 c=s.rgb;
+ float r=s.a*.015*sz.x;
+ if(r>.48){
+ vec3 val=c*.055;float total=.055;
+ float theta=hash(gl_FragCoord.xy)*6.283;
+ vec2 q=vec2(cos(theta),sin(theta));
+ float level=max(0.,log2(r*.32));
+ for(int i=0;i<32;i++){
+   vec2 pos=uv+q*sqrt((float(i)+.5)/32.)*r/sz;
+   vec4 t=textureLod(scene,pos,level);float w=.1+.9*smoothstep(.05,.9,t.a/max(.001,s.a));
+   val+=t.rgb*w;total+=w;
+   q=mat2(-.73737,.67549,-.67549,-.73737)*q;
+ }
+ c=mix(c,val/total,smoothstep(.48,1.4,r));}
+ c+=texture(glow,uv).rgb*.16;
+ c*=1.43*(1.-.203*dot(p,p));
+ c=max(vec3(0.),c-vec3(.00095,.00116,.00125));
+ c=c*(2.51*c+.03)/(c*(2.43*c+.59)+.14);
+ c=pow(clamp(c,0.,1.),vec3(.46));
+ c+=.011*(hash(gl_FragCoord.xy+floor(T*60.))-.5);
+ c*=smoothstep(0.,.38,T)*(1.-smoothstep(18.39,19.19,T));
+ color=vec4(c,1.);
+}`);
+let w,h,base,film,g1,g2;
+function target(w,h,z,mips=false){
+ let tex=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,tex);
+ gl.texStorage2D(gl.TEXTURE_2D,mips?5:1,hdr?gl.RGBA16F:gl.RGBA8,w,h);
+ gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,mips?gl.LINEAR_MIPMAP_LINEAR:gl.LINEAR);
+ gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+ for(let k of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,k,gl.CLAMP_TO_EDGE);
+ let f=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,f);
+ gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,tex,0);
+ let depth;
+ if(z){depth=gl.createRenderbuffer();gl.bindRenderbuffer(gl.RENDERBUFFER,depth);gl.renderbufferStorage(gl.RENDERBUFFER,gl.DEPTH_COMPONENT24,w,h);gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,depth)}
+ if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw Error('Framebuffer');
+ return {f,bind(){gl.bindFramebuffer(gl.FRAMEBUFFER,f);gl.viewport(0,0,w,h)},sample(i=0){gl.activeTexture(gl.TEXTURE0+i);gl.bindTexture(gl.TEXTURE_2D,tex)},free(){gl.deleteFramebuffer(f);gl.deleteTexture(tex);if(depth)gl.deleteRenderbuffer(depth)}};
+}
+function resize(width){
+ if(w===width)return;
+ for(let buf of [base,film,g1,g2])buf?.free();
+ w=canvas.width=width;h=canvas.height=w*9/16;
+ base=target(w,h,true);film=target(w,h,true,true);g1=target(w>>2,h>>2);g2=target(w>>2,h>>2);
+}
+function splashTime(t){
+ for(const start of [4.8,7.2,8.25,12,14.4,16.8]){
+   const age=t-start;
+   const end=start===8.25?.375:start===14.4?.79:.91;
+   const extra=start===8.25?.045:.136;
+   if(age>.089&&age<end){
+     return t-extra*smooth((age-.089)/(start===8.25?.16:.334))*(1-smooth((age-(start===8.25?.25:.425))/(end-(start===8.25?.25:.425))));
+   }
+ }
+ return t;
+}
+function render(t,width=1280){
+ t=splashTime(t);
+ resize(width);
+ const camera=shot(t),hit=excursion(t),data=particles(t,hit[0]);
+ function use([p,u]){
+   gl.useProgram(p);
+   for(const k of ['fw','right','up','eye'])gl.uniform3fv(u[k],camera[k]);
+   gl.uniform4fv(u.lens,camera.lens);gl.uniform2fv(u.hit,hit);
+   gl.uniform2f(u.sz,w,h);gl.uniform1i(u.scene,0);gl.uniform1i(u.glow,1);gl.uniform1i(u.filmMap,2);gl.uniform1i(u.ink,3);return u;
+ }
+ function full(){gl.bindVertexArray(null);gl.drawArrays(gl.TRIANGLES,0,3)}
+ filmLayer.bind();gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);
+ gl.disable(gl.DEPTH_TEST);gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE);
+ use(deposit);drawShadows(data.wetList);gl.disable(gl.BLEND);
+ const soundField=scatterWaves(t,use,full);
+ base.bind();gl.clear(gl.DEPTH_BUFFER_BIT);
+ gl.disable(gl.DEPTH_TEST);use(bg);full();
+ gl.enable(gl.DEPTH_TEST);gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,stampTexture);use(driver);chassis();
+ gl.enable(gl.BLEND);gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ZERO,gl.ONE);
+ gl.depthMask(false);use(shade);drawShadows(data.shadows);
+ gl.depthMask(true);gl.disable(gl.BLEND);
+ gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER,film.f);
+ gl.blitFramebuffer(0,0,w,h,0,0,w,h,gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT,gl.NEAREST);
+ film.bind();base.sample();filmLayer.sample(2);const wp=use(poolShader);
+ gl.uniform4fv(wp.wk,soundField.k);gl.uniform4fv(wp.amp,soundField.amp);gl.uniform4fv(wp.quad,soundField.quad);gl.uniform1i(wp.displacement,4);
+ drawPool();
+ // Refract through the visible pool as well as the dry cone.
+ gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER,base.f);
+ gl.blitFramebuffer(0,0,w,h,0,0,w,h,gl.COLOR_BUFFER_BIT,gl.NEAREST);
+ film.bind();
+ use(crownShader);drawSheet(data.sheet);drawFans();
+ use(water);drawDrops(data.large);drawMist(data.small);
+ gl.disable(gl.DEPTH_TEST);
+ g1.bind();film.sample();gl.generateMipmap(gl.TEXTURE_2D);let u=use(glowP);gl.uniform2f(u.radius,4.3/w,0);full();
+ g2.bind();g1.sample();gl.uniform2f(u.radius,0,4.3/w);full();
+ gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,w,h);
+ film.sample();g2.sample(1);use(grade);full();
+}
+window.render=render;
+
+const qs=x=>document.querySelector(x), player=qs('main'),music=qs('audio'),notice=qs('#status'),bar=qs('#scrub'),playButton=qs('#toggle'),soundButton=qs('#sound'),full=qs('#full');
+// Frame numbers and edit points follow math/export.py. The sound never stops.
+const lengthSec=2*D, stops=[50,156,302,458,605,749,883], holds=[65,72,90,94,84,89,91];
+const timeline=[];
+let srcFrame=0;
+for(let f=0;f<1152;f++){
+  if([144,240,280,425,576,713,857,1000].includes(f))srcFrame=f;
+  const k=stops.findIndex((start,i)=>f>=start&&f<start+holds[i]);
+  if(k>=0)srcFrame=stops[k];
+  timeline.push({source:srcFrame++,k,age:f-stops[k]});
+}
+const diagramLayers=stops.map((_,i)=>['grid','text'].map(kind=>{
+  const el=new Image();
+  el.alt=''; el.className=kind;
+  el.src='assets/'+kind+i+'.webp';
+  return el;
+}));
+const diagram=qs('#diagram'), scan=qs('#scan'), pen=scan.getContext('2d');
+let visible=-1, renderedTime=-1, renderedWidth=0;
+function drawScene(t,width){
+  const f=Math.min(1151,Math.floor((t-D)*60+1e-6));
+  const {source,k,age}=timeline[f]||{k:-1};
+  const time=f<0?t:(source+.35)/60;
+  if(time!==renderedTime||width!==renderedWidth){
+    render(time,width);
+    renderedTime=time;renderedWidth=width;
+  }
+  if(k!==visible){
+    diagram.replaceChildren(...(diagramLayers[k]||[]));
+    visible=k;
+    player.classList.toggle('reading',k>=0);
+  }
+  if(k>=0){
+    const [grid,label]=diagramLayers[k], left=holds[k]-1-age;
+    const edge=age*10-30;
+    grid.style.opacity=smooth((age+.5)/6)*smooth(left/6);
+    grid.style.maskImage=age>=13?'none':'linear-gradient(to '+([0,3,5].includes(k)?'bottom':'top')+', black '+edge+'%, transparent '+(edge+30)+'%)';
+    label.style.opacity=smooth((age-2)/9)*smooth((left-2)/7);
+  }
+  scan.hidden=!(source>=1001&&source<=1120);
+  if(!scan.hidden)drawScan(splashTime(time),(source-1001)/119);
+}
+
+// Draw the closing sweep from the current lens, diaphragm and airborne particles.
+function drawScan(t,progress){
+  const {eye,fw,up,right,lens}=shot(t), m=excursion(t)[0];
+  const project=(x,y,z)=>{
+    const dot=a=>(x-eye[0])*a[0]+(y-eye[1])*a[1]+(z-eye[2])*a[2];
+    const s=960*lens[0]/dot(fw);
+    return [960+s*dot(right),540-s*dot(up),s];
+  };
+  pen.clearRect(0,0,1920,1080);
+  pen.fillStyle='rgba(0,9,10,.61)';pen.fillRect(0,0,1920,1080);
+  pen.strokeStyle='rgba(61,255,156,.53)';pen.lineWidth=1.35;
+  pen.beginPath();
+  const vertex=(r,a,first)=>{
+    const [x,y]=project(r*cos(a),surface(r,0,m),r*sin(a));
+    if(first)pen.moveTo(x,y);else pen.lineTo(x,y);
+  };
+  for(let j=0;j<100;j++)for(let i=0;i<=100;i++)vertex(1.255*i/100,TAU*j/100,!i);
+  const rings=[1.085,1.114,1.23,1.255];
+  for(let r=.023;r<1.061;r+=r<.324?.023:r<.875?.041:.014)rings.push(r);
+  for(const r of rings)for(let i=0;i<=220;i++)vertex(r,TAU*i/220,!i);
+  pen.stroke();pen.beginPath();pen.strokeStyle='#77ffbb';
+  for(const p of atTime(t))if(p.flying){
+    const [x,y,s]=project(p.x,p.y,p.z),r=max(1,p.r*s*.85);
+    pen.moveTo(x+r,y);pen.arc(x,y,r,0,TAU);
+  }
+  pen.stroke();
+  const x=progress*205;
+  scan.style.maskImage='linear-gradient(to right, transparent '+(x-105)+'%,black '+(x-80)+'%,black '+(x-22)+'%,transparent '+x+'%)';
+}
+
+const compact=matchMedia('(pointer:coarse)').matches;
+let ran=false,idling=0,frameNo=-1,scale=1,late=0,dragging=false,restart=false,raf=0,last=0;
+function wake(){
+ player.classList.remove('idle');clearTimeout(idling);
+ if(!music.paused&&!dragging)idling=setTimeout(()=>player.classList.add('idle'),1450);
+}
+function controls(){
+ playButton.setAttribute('aria-label',music.paused?'Воспроизвести':'Пауза');
+ qs('#icon').setAttribute('d',music.paused?'M6 3.5 21 12 6 20.5Z':'M5 4h5v16H5ZM14 4h5v16h-5Z');
+ soundButton.setAttribute('aria-label',music.muted?'Включить звук':'Выключить звук');
+ qs('#wave').setAttribute('d',music.muted?'M16 9l6 6m0-6-6 6':'M16 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14');
+ wake();
+}
+function paint(force=false){
+ const time=min(lengthSec,music.currentTime),frame=Math.floor(time*60/music.playbackRate);
+ if(!force&&frame===frameNo)return;
+ const width=Math.max(512,Math.floor(min(compact?1136:1920,canvas.clientWidth*devicePixelRatio)*scale/16)*16);
+ drawScene(!ran?2.555:time,width);frameNo=frame;
+ bar.value=time;qs('#clip').setAttribute('width',960*time/lengthSec);
+ qs('#now').textContent='00:'+String(Math.floor(time)).padStart(2,'0')+((music.paused||music.playbackRate<1)?'.'+String(Math.floor(time*100)%100).padStart(2,'0'):'');
+ qs('#cursor').style.left=(100*time/lengthSec)+'%';
+}
+function tick(){
+ if(music.paused)return;
+ let time=performance.now();
+ if(last&&time-last>46&&!dragging&&++late>6&&scale>.55){scale*=.81;late=0}
+ last=time;paint();raf=requestAnimationFrame(tick);
+}
+function play(){
+ if(music.ended||music.currentTime>=lengthSec-.01)music.currentTime=0;
+ qs('#start').hidden=true;ran=true;music.play().catch(e=>{if(e.name!=='AbortError'){notice.hidden=false;notice.textContent='Не удалось запустить звук. Попробуйте обновить страницу.'}});
+}
+function toggle(){music.paused?play():music.pause()}
+function mute(){music.muted=!music.muted;qs('#start').hidden=ran||music.muted;controls()}
+function seek(t){qs('#start').hidden=true;ran=true;music.currentTime=max(0,min(lengthSec,t));paint(true);wake()}
+function speed(){
+ const button=qs('#speed');
+ music.playbackRate=music.playbackRate===1?.5:music.playbackRate===.5?.25:1;
+ button.textContent=String(music.playbackRate).replace('.',',')+'×';
+ button.setAttribute('aria-label','Скорость воспроизведения, '+button.textContent);
+ button.toggleAttribute('data-slow',music.playbackRate<1);
+ frameNo=-1;wake();
+}
+qs('#speed').onclick=speed;
+function frameStep(by){
+ music.pause();
+ const index=Math.round(music.currentTime*60-.35);
+ seek((index+by+.35)/60);
+}
+function expand(){if(document.fullscreenElement)document.exitFullscreen();else player.requestFullscreen?.()}
+qs('#math').onclick=()=>{seek(D);play()};
+music.onerror=()=>{notice.hidden=false;notice.textContent='Не удалось загрузить музыку. Обновите страницу.'};
+playButton.onclick=toggle;canvas.onclick=e=>{if(e.pointerType==='touch'&&player.classList.contains('idle'))wake();else toggle()};
+soundButton.onclick=mute;full.onclick=expand;full.hidden=!player.requestFullscreen;
+player.onpointermove=e=>{if(e.pointerType!=='touch')wake()};
+player.onfocusin=wake;
+music.onplay=()=>{notice.hidden=true;cancelAnimationFrame(raf);last=0;late=0;controls();tick()};
+music.onpause=()=>{cancelAnimationFrame(raf);controls();paint(true)};
+music.onended=()=>{controls();paint(true)};
+bar.onpointerdown=()=>{restart=!music.paused;dragging=true;music.pause();wake()};
+bar.oninput=()=>seek(+bar.value);
+function endDrag(){if(!dragging)return;dragging=false;if(restart&&+bar.value<lengthSec)play()}
+addEventListener('pointerup',endDrag);addEventListener('pointercancel',endDrag);
+addEventListener('resize',()=>{scale=1;paint(true)});
+addEventListener('keydown',e=>{
+ if(e.ctrlKey||e.metaKey||e.altKey)return;
+ if(e.key==='Enter'&&e.target.matches('button,a'))return;
+ if(e.code==='KeyS'||e.code==='Comma'||e.code==='Period'){
+    e.preventDefault();
+    if(e.code==='KeyS'){if(!e.repeat)speed()}
+    else frameStep(e.code==='Period'?1:-1);
+    return;
+ }
+ const act={' ':toggle,'k':toggle,'m':mute,'f':expand,'home':()=>seek(0),'arrowleft':()=>seek(music.currentTime-1),'arrowright':()=>seek(music.currentTime+1)}[e.key.toLowerCase()];
+ if(act){e.preventDefault();if(!e.repeat||e.key.startsWith('Arrow'))act()}
+});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)music.pause()});
+canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();music.pause();notice.textContent='Ожидание видеокарты…';notice.hidden=false});
+canvas.addEventListener('webglcontextrestored',()=>location.reload());
+paint(true);notice.hidden=true;
+qs('#start').onclick=play;
+qs('#start').hidden=false;
+if(location.hash==='#math')seek(D+1.35);
+}catch(err){console.error(err);document.querySelector('#status').textContent='Нужен WebGL 2. Откройте страницу в браузере с аппаратным ускорением.'}
+</script></body></html>

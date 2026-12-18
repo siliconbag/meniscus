@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Meniscus · силиконовый мешок</title>
+<style>
+:root{color-scheme:dark;--ink:#f3f6f6;--accent:#e4ba83}
+*{box-sizing:border-box}body{margin:0;background:#05080c;color:var(--ink);font:14px system-ui,-apple-system,sans-serif}
+main{position:relative;width:100vw;height:100dvh;overflow:hidden;display:grid;place-items:center;isolation:isolate;background:#05080c}
+canvas{display:block;width:min(100vw,177.7778dvh);height:auto;cursor:pointer;touch-action:manipulation}
+header,footer{position:absolute;inset-inline:0;display:flex;align-items:center;gap:clamp(12px,2vw,34px);padding:clamp(16px,3.3vw,54px) clamp(18px,4vw,80px);transition:opacity .45s;z-index:1;pointer-events:none}
+header{top:0;background:linear-gradient(#020509a6,transparent);align-items:center}
+footer{bottom:0;background:linear-gradient(transparent,#020509b3)}
+h1{font:italic 400 clamp(30px,3.8vw,72px)/1 Georgia,serif;letter-spacing:-.06em;margin:0 auto 0 0}
+small{font:500 10px/1.25 ui-monospace,monospace;letter-spacing:.19em;color:#bbcbcf}
+button{display:grid;place-items:center;color:inherit;border:0;background:transparent;padding:0;cursor:pointer;min-height:40px;min-width:36px;pointer-events:auto}
+button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:4px}
+button:hover{color:var(--accent)}svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.55;stroke-linecap:round;stroke-linejoin:round}
+#toggle{border:1px solid #f6f9f973;border-radius:50%;width:clamp(48px,5vw,72px);aspect-ratio:1;transition:background .25s}
+#toggle:hover{background:#ffffff1a}
+#toggle svg{stroke:none;fill:currentColor;width:40%;height:40%}
+#speed{font:500 13px/1 ui-monospace,monospace;min-width:48px;letter-spacing:.04em}
+#speed[data-slow]{color:var(--accent)}
+#time{font:500 12px/1.3 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:nowrap;letter-spacing:.045em}
+#time span{color:#9aabb1}
+.seek{flex:1;height:42px;position:relative;pointer-events:auto;display:grid;align-items:center;}
+.seek svg{width:100%;height:32px;opacity:.91;stroke-width:0;fill:#e1ebef77}
+#fill{fill:var(--accent)}
+input{cursor:pointer;position:absolute;inset:0;opacity:0;margin:0;width:100%;height:100%}
+.seek:focus-within{outline:1px solid var(--accent)}
+#cursor{width:2px;height:34px;position:absolute;background:var(--ink);left:0;pointer-events:none}
+.idle header,.idle footer{opacity:0}
+.idle,.idle canvas{cursor:none}.idle button,.idle .seek{pointer-events:none}
+#status{position:absolute;max-width:80vw;text-align:center;font-size:14px;letter-spacing:.06em;color:#cadbe1}
+@media(max-width:610px){small{display:none}#time{font-size:11px}#time span{display:none}footer{padding-bottom:max(20px,env(safe-area-inset-bottom))}}
+@media(min-width:680px){footer{padding-block:clamp(9px,1.27vw,25px)}}
+</style>
+</head>
+<body>
+<main>
+<canvas width="1280" height="720" aria-label="Макросъемка капель воды на вибрирующем динамике"></canvas>
+<header><h1>Meniscus</h1><small>100 BPM &nbsp; / &nbsp; STEREO</small>
+<button id="speed" type="button" title="Скорость воспроизведения (S)" aria-label="Скорость воспроизведения, 1×">1×</button>
+<button id="sound" aria-label="Выключить звук" title="Звук (M)"><svg viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3Z"/><path id="wave" d="M16 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/></svg></button>
+<button id="full" aria-label="Во весь экран" title="Во весь экран (F)"><svg viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/></svg></button>
+</header>
+<div id="status" role="status">Подготовка сцены…</div>
+<footer>
+<button id="toggle" aria-label="Воспроизвести" title="Пуск / пауза (пробел)"><svg viewBox="0 0 24 24"><path id="icon" d="M6 3.5 21 12 6 20.5Z"/></svg></button>
+<div class="seek">
+<svg viewBox="0 0 960 36" preserveAspectRatio="none"><defs><clipPath id="active"><rect id="clip" x="0" y="0" width="0" height="36"/></clipPath></defs><path id="amplitude" d="__ENVELOPE__"/><use href="#amplitude" clip-path="url(#active)" id="fill"/></svg>
+<div id="cursor"></div>
+<input type="range" id="scrub" min="0" max="19.2" step=".001" value="0" aria-label="Время воспроизведения">
+</div>
+<div id="time"><b id="now">00:00</b><span> / 00:19</span></div>
+</footer>
+</main>
+<audio preload="auto" src="data:audio/mpeg;base64,__MUSIC__"></audio>
+<script>
+'use strict';
+try{
+__SCRIPT__
+const qs=x=>document.querySelector(x), player=qs('main'),music=qs('audio'),notice=qs('#status'),bar=qs('#scrub'),playButton=qs('#toggle'),soundButton=qs('#sound'),full=qs('#full');
+const compact=matchMedia('(pointer:coarse)').matches;
+let ran=false,idling=0,frameNo=-1,scale=1,late=0,dragging=false,restart=false,raf=0,last=0;
+function wake(){
+ player.classList.remove('idle');clearTimeout(idling);
+ if(!music.paused&&!dragging)idling=setTimeout(()=>player.classList.add('idle'),1450);
+}
+function controls(){
+ playButton.setAttribute('aria-label',music.paused?'Воспроизвести':'Пауза');
+ qs('#icon').setAttribute('d',music.paused?'M6 3.5 21 12 6 20.5Z':'M5 4h5v16H5ZM14 4h5v16h-5Z');
+ soundButton.setAttribute('aria-label',music.muted?'Включить звук':'Выключить звук');
+ qs('#wave').setAttribute('d',music.muted?'M16 9l6 6m0-6-6 6':'M16 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14');
+ wake();
+}
+function paint(force=false){
+ const time=min(D,music.currentTime),frame=Math.floor(time*60/music.playbackRate);
+ if(!force&&frame===frameNo)return;
+ const width=Math.max(512,Math.floor(min(compact?1136:1920,canvas.clientWidth*devicePixelRatio)*scale/16)*16);
+ render(!ran?2.555:time,width);frameNo=frame;
+ bar.value=time;qs('#clip').setAttribute('width',960*time/D);
+ qs('#now').textContent='00:'+String(Math.floor(time)).padStart(2,'0')+((music.paused||music.playbackRate<1)?'.'+String(Math.floor(time*100)%100).padStart(2,'0'):'');
+ qs('#cursor').style.left=(100*time/D)+'%';
+}
+function tick(){
+ if(music.paused)return;
+ let time=performance.now();
+ if(last&&time-last>46&&!dragging&&++late>6&&scale>.55){scale*=.81;late=0}
+ last=time;paint();raf=requestAnimationFrame(tick);
+}
+function play(){
+ if(music.ended||music.currentTime>=D-.01)music.currentTime=0;
+ ran=true;music.play().catch(e=>{if(e.name!=='AbortError'){notice.hidden=false;notice.textContent='Не удалось запустить звук. Откройте MP4.'}});
+}
+function toggle(){music.paused?play():music.pause()}
+function mute(){music.muted=!music.muted;controls()}
+function seek(t){ran=true;music.currentTime=max(0,min(D,t));paint(true);wake()}
+function speed(){
+ const button=qs('#speed');
+ music.playbackRate=music.playbackRate===1?.5:music.playbackRate===.5?.25:1;
+ button.textContent=String(music.playbackRate).replace('.',',')+'×';
+ button.setAttribute('aria-label','Скорость воспроизведения, '+button.textContent);
+ button.toggleAttribute('data-slow',music.playbackRate<1);
+ frameNo=-1;wake();
+}
+qs('#speed').onclick=speed;
+function frameStep(by){
+ music.pause();
+ const index=Math.round(music.currentTime*60-.35);
+ seek((index+by+.35)/60);
+}
+function expand(){if(document.fullscreenElement)document.exitFullscreen();else player.requestFullscreen?.()}
+playButton.onclick=toggle;canvas.onclick=e=>{if(e.pointerType==='touch'&&player.classList.contains('idle'))wake();else toggle()};
+soundButton.onclick=mute;full.onclick=expand;full.hidden=!player.requestFullscreen;
+player.onpointermove=e=>{if(e.pointerType!=='touch')wake()};
+player.onfocusin=wake;
+music.onplay=()=>{notice.hidden=true;cancelAnimationFrame(raf);last=0;late=0;controls();tick()};
+music.onpause=()=>{cancelAnimationFrame(raf);controls();paint(true)};
+music.onended=()=>{ran=false;controls();paint(true)};
+bar.onpointerdown=()=>{restart=!music.paused;dragging=true;music.pause();wake()};
+bar.oninput=()=>seek(+bar.value);
+function endDrag(){if(!dragging)return;dragging=false;if(restart&&+bar.value<D)play()}
+addEventListener('pointerup',endDrag);addEventListener('pointercancel',endDrag);
+addEventListener('resize',()=>{scale=1;paint(true)});
+addEventListener('keydown',e=>{
+ if(e.ctrlKey||e.metaKey||e.altKey)return;
+ if(e.key==='Enter'&&e.target.matches('button'))return;
+ if(e.code==='KeyS'||e.code==='Comma'||e.code==='Period'){
+    e.preventDefault();
+    if(e.code==='KeyS'){if(!e.repeat)speed()}
+    else frameStep(e.code==='Period'?1:-1);
+    return;
+ }
+ const act={' ':toggle,'k':toggle,'m':mute,'f':expand,'home':()=>seek(0),'arrowleft':()=>seek(music.currentTime-1),'arrowright':()=>seek(music.currentTime+1)}[e.key.toLowerCase()];
+ if(act){e.preventDefault();if(!e.repeat||e.key.startsWith('Arrow'))act()}
+});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)music.pause()});
+canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();music.pause();notice.textContent='Ожидание видеокарты…';notice.hidden=false});
+canvas.addEventListener('webglcontextrestored',()=>location.reload());
+paint(true);notice.hidden=true;
+}catch(err){console.error(err);document.querySelector('#status').textContent='Для этой сцены нужен WebGL 2. Можно посмотреть фильм в файле Meniscus-v5.mp4.'}
+</script></body></html>

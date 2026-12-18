@@ -1,0 +1,15 @@
+.DS_Store
+node_modules/
+__pycache__/
+.venv/
+.mpl/
+v5/preview.html
+v5/outputs/
+v5/*.wav
+v5/*.mp3
+v5/*.mp4
+math/*.json
+math/*.png
+math/*.jpg
+math/*.mp4
+math/clips.txt
